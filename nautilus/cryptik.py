@@ -127,9 +127,10 @@ class Daemon:
         self.known.add(args[0])
         self.on_change({args[0]})
 
-    def vault_for_mountpoint(self, path):
+    def vault_for_mountpoint(self, path, inside=False):
+        """The vault mounted at path (or, with inside, anywhere above it)."""
         for vault, mp in self.unlocked.items():
-            if mp == path:
+            if path == mp or (inside and path.startswith(mp + os.sep)):
                 return vault
         return None
 
@@ -176,13 +177,15 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
     def get_background_items(self, folder):
         if folder.get_uri_scheme() != "file":
             return []
-        return self._items_for(folder.get_location().get_path())
+        return self._items_for(folder.get_location().get_path(), background=True)
 
-    def _items_for(self, path):
+    def _items_for(self, path, background=False):
         if not path:
             return []
-        vault = self.daemon.vault_for_mountpoint(path)
-        if vault:  # the unlocked view itself
+        # Right-clicking empty space anywhere inside an unlocked vault offers
+        # Lock (extensions can't add items to the sidebar's menu).
+        vault = self.daemon.vault_for_mountpoint(path, inside=background)
+        if vault:  # inside the unlocked view
             return [self._item("Lock", "Lock Vault", lambda: self.lock(vault))]
         if path in self.daemon.unlocked:
             mp = self.daemon.unlocked[path]
@@ -285,7 +288,21 @@ def daemon_message(name, msg):
 
 
 def open_folder(path):
+    """Opens path in a Nautilus window.
+
+    Not via the desktop's default folder handler: on some systems that is a
+    terminal or an editor. We run inside Nautilus, so ask it directly."""
+    folder = Gio.File.new_for_path(path)
+    app = Gio.Application.get_default()
+    if app is not None and app.get_flags() & Gio.ApplicationFlags.HANDLES_OPEN:
+        app.open([folder], "")
+        return
+    # Fallback: the standard file-manager D-Bus API, which Nautilus implements.
     try:
-        Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(path, None), None)
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                 "org.freedesktop.FileManager1", "ShowFolders",
+                 GLib.Variant("(ass)", ([folder.get_uri()], "")),
+                 None, Gio.DBusCallFlags.NONE, -1, None, None)
     except GLib.Error as e:
         log("open folder failed:", e.message)
