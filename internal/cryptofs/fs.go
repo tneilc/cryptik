@@ -1,6 +1,7 @@
-// Package cryptofs gives a read-only cleartext view of an unlocked vault:
-// listing directories, resolving names and reading files. It works on any
-// path (local disk, rclone mount, USB) and knows nothing about FUSE.
+// Package cryptofs gives a cleartext view of an unlocked vault: listing,
+// reading, and (unless read-only) creating, writing, renaming and deleting,
+// all in Cryptomator's vault format 8. It works on any path (local disk,
+// rclone mount, USB) and knows nothing about FUSE.
 package cryptofs
 
 import (
@@ -72,10 +73,14 @@ type Info struct {
 	ModTime time.Time
 }
 
-// FS is a read-only view of an unlocked vault. All methods are safe for
-// concurrent use. After Close every method fails with ErrLocked.
+// FS is a view of an unlocked vault. All methods are safe for concurrent
+// use. After Close every method fails with ErrLocked.
 type FS struct {
-	v *vault.Vault
+	v        *vault.Vault
+	readOnly bool
+
+	// nsMu serializes namespace changes (create, mkdir, rename, delete).
+	nsMu sync.Mutex
 
 	// closeMu is held for reading by every operation and for writing by
 	// Close, so keys are never wiped while an operation is using them.
@@ -84,20 +89,24 @@ type FS struct {
 
 	lastAccess atomic.Int64 // unix nanoseconds, for idle auto-lock
 
-	mu     sync.Mutex
-	dirIDs map[string]string // Node path -> directory ID
-	files  map[*File]struct{}
+	mu        sync.Mutex
+	dirIDs    map[string]string    // Node path -> directory ID
+	openFiles map[string]*openFile // content path -> shared open state
 }
 
 // New wraps an unlocked vault. The FS takes ownership of v: Close wipes it.
-func New(v *vault.Vault) *FS {
-	f := &FS{v: v, dirIDs: map[string]string{}, files: map[*File]struct{}{}}
+// A read-only FS refuses every change with ErrReadOnly.
+func New(v *vault.Vault, readOnly bool) *FS {
+	f := &FS{v: v, readOnly: readOnly, dirIDs: map[string]string{}, openFiles: map[string]*openFile{}}
 	f.lastAccess.Store(time.Now().UnixNano())
 	return f
 }
 
 // Vault returns the underlying vault.
 func (f *FS) Vault() *vault.Vault { return f.v }
+
+// ReadOnly reports whether the FS refuses changes.
+func (f *FS) ReadOnly() bool { return f.readOnly }
 
 // ReadDir lists the cleartext entries of the directory with dirID.
 // Entries that fail to decrypt (sync conflict copies, foreign files) are
@@ -278,9 +287,20 @@ func (f *FS) stat(e Entry) (Info, error) {
 		}
 		return Info{Kind: KindDir, ModTime: st.ModTime()}, nil
 	}
-	st, err := os.Stat(e.contentPath())
+	cp := e.contentPath()
+	st, err := os.Stat(cp)
 	if err != nil {
 		return Info{}, err
+	}
+	// An open file's size includes writes not yet flushed to disk.
+	f.mu.Lock()
+	of := f.openFiles[cp]
+	f.mu.Unlock()
+	if of != nil {
+		of.mu.Lock()
+		size := of.size
+		of.mu.Unlock()
+		return Info{Kind: e.Kind, Size: size, ModTime: st.ModTime()}, nil
 	}
 	size, err := vault.CleartextSize(f.v.Content, st.Size())
 	if err != nil {

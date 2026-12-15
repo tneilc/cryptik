@@ -16,6 +16,7 @@ import (
 type Config struct {
 	MountDir        string        `toml:"mount_dir"`
 	OpenAfterUnlock bool          `toml:"open_after_unlock"`
+	ReadOnly        bool          `toml:"read_only"`
 	AutoLock        AutoLock      `toml:"auto_lock"`
 	Vaults          []VaultConfig `toml:"vault"`
 
@@ -36,6 +37,7 @@ type VaultConfig struct {
 	Path       string `toml:"path"`
 	Name       string `toml:"name"`
 	MountPoint string `toml:"mount_point"`
+	ReadOnly   *bool  `toml:"read_only"` // nil: use the global read_only
 }
 
 // Default returns the configuration used when there is no config file.
@@ -138,18 +140,22 @@ func expandPath(p string) (string, error) {
 type Target struct {
 	Name       string
 	MountPoint string
+	ReadOnly   bool
 }
 
 // TargetFor returns the mount target for the vault at vaultPath (absolute,
 // cleaned), applying any [[vault]] override.
 func (c *Config) TargetFor(vaultPath string) Target {
-	t := Target{Name: filepath.Base(vaultPath)}
+	t := Target{Name: filepath.Base(vaultPath), ReadOnly: c.ReadOnly}
 	if v := c.Vault(vaultPath); v != nil {
 		if v.Name != "" {
 			t.Name = v.Name
 		}
 		if v.MountPoint != "" {
 			t.MountPoint = v.MountPoint
+		}
+		if v.ReadOnly != nil {
+			t.ReadOnly = *v.ReadOnly
 		}
 	}
 	if t.MountPoint == "" {

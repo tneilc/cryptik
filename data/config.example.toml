@@ -8,6 +8,9 @@ mount_dir = "~/Vaults"
 # Open a Nautilus window on the vault after unlocking.
 open_after_unlock = true
 
+# Mount vaults read-only (no changes possible). Can be set per vault below.
+read_only = false
+
 [auto_lock]
 on_suspend     = true   # lock before the computer sleeps
 on_screen_lock = false  # lock when the screen locks
@@ -19,3 +22,4 @@ force          = false  # also lock vaults with open files (they get I/O errors)
 # path        = "~/StorageBox/Personal"
 # name        = "Personal"             # folder name under mount_dir
 # mount_point = "~/Documents/Private"  # use this folder instead of mount_dir/name
+# read_only   = true                   # overrides the global read_only

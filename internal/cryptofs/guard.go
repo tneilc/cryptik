@@ -2,11 +2,20 @@ package cryptofs
 
 import (
 	"errors"
+	"log"
 	"time"
+
+	"github.com/tneilc/cryptik/internal/vault"
 )
 
-// ErrLocked is returned by every operation after the FS has been closed.
-var ErrLocked = errors.New("vault is locked")
+var (
+	// ErrLocked is returned by every operation after the FS has been closed.
+	ErrLocked = errors.New("vault is locked")
+	// ErrReadOnly is returned for changes to a read-only FS.
+	ErrReadOnly = errors.New("vault is unlocked read-only")
+)
+
+func lockLog(op, name string, err error) { log.Printf("cryptofs: %s %s: %v", op, name, err) }
 
 // enter starts an operation: it blocks Close until leave and records the
 // access time. Exported methods must not call each other (RWMutex read locks
@@ -37,14 +46,22 @@ func (f *FS) Close() {
 	}
 	f.closed = true
 	f.mu.Lock()
-	files := make([]*File, 0, len(f.files))
-	for fl := range f.files {
-		files = append(files, fl)
+	files := make([]*openFile, 0, len(f.openFiles))
+	for _, of := range f.openFiles {
+		files = append(files, of)
 	}
+	clear(f.openFiles)
 	clear(f.dirIDs)
 	f.mu.Unlock()
-	for _, fl := range files {
-		fl.close()
+	for _, of := range files {
+		// Save buffered writes before the keys go (force-lock with files
+		// open); then wipe the file's secrets.
+		of.mu.Lock()
+		if err := of.flush(); err != nil && !errors.Is(err, ErrReadOnly) {
+			lockLog("flush on lock", of.name, err)
+		}
+		of.mu.Unlock()
+		of.close()
 	}
 	f.v.Close()
 }
@@ -108,20 +125,17 @@ func (f *FS) Readlink(e Entry) (string, error) {
 	return f.readlink(e)
 }
 
-// Open opens a file entry for reading. Close the File when done; closing
-// the FS closes it too.
-func (f *FS) Open(e Entry) (*File, error) {
+// Open opens a file entry for reading, and also for writing if writable.
+// Close the File when done; closing the FS closes it too.
+func (f *FS) Open(e Entry, writable bool) (*File, error) {
 	if err := f.enter(); err != nil {
 		return nil, err
 	}
 	defer f.leave()
-	fl, err := f.open(e)
-	if err != nil {
-		return nil, err
-	}
-	fl.fs = f
-	f.mu.Lock()
-	f.files[fl] = struct{}{}
-	f.mu.Unlock()
-	return fl, nil
+	return f.open(e, writable)
+}
+
+// RootEntry is the entry of the vault's root directory.
+func (f *FS) RootEntry() Entry {
+	return Entry{Kind: KindDir, Node: f.v.DataPath(vault.RootDirID), resolved: true}
 }

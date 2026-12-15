@@ -126,7 +126,7 @@ func fixture(t *testing.T, combo string) (*FS, []byte) {
 	enc := b.v.Names.EncryptName("hello.txt", root)
 	b.must(os.WriteFile(filepath.Join(b.v.DataPath(root), enc+" (1).c9r"), []byte("x"), 0o600))
 	b.must(os.WriteFile(filepath.Join(b.v.DataPath(root), ".DS_Store"), []byte("x"), 0o600))
-	return New(b.v), big
+	return New(b.v, false), big
 }
 
 func forEachCombo(t *testing.T, f func(t *testing.T, fsys *FS, big []byte)) {
@@ -189,7 +189,7 @@ func TestResolveAndRead(t *testing.T) {
 			if info.Size != int64(len(want)) {
 				t.Errorf("%s: size %d, want %d", p, info.Size, len(want))
 			}
-			f, err := fsys.Open(e)
+			f, err := fsys.Open(e, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -204,7 +204,7 @@ func TestResolveAndRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := fsys.Open(e)
+		f, err := fsys.Open(e, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -243,7 +243,7 @@ func TestResolveErrors(t *testing.T) {
 		t.Errorf("root: %v %v %q", e, err, id)
 	}
 	e, _, _ = fsys.Resolve("docs")
-	if _, err := fsys.Open(e); err == nil {
+	if _, err := fsys.Open(e, false); err == nil {
 		t.Error("opened a directory as a file")
 	}
 }
@@ -284,7 +284,7 @@ func TestCorruptChunk(t *testing.T) {
 	data[off] ^= 1
 	os.WriteFile(p, data, 0o600)
 
-	f, err := fsys.Open(e)
+	f, err := fsys.Open(e, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestCorruptChunk(t *testing.T) {
 func TestCloseLocksEverything(t *testing.T) {
 	fsys, _ := fixture(t, vault.CipherComboGCM)
 	e, _, _ := fsys.Resolve("big.bin")
-	f, err := fsys.Open(e)
+	f, err := fsys.Open(e, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestCloseWhileReading(t *testing.T) {
 	for range 8 {
 		go func() {
 			defer func() { done <- struct{}{} }()
-			f, err := fsys.Open(e)
+			f, err := fsys.Open(e, false)
 			if err != nil {
 				return // already locked
 			}

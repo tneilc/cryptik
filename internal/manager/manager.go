@@ -31,6 +31,7 @@ type Status struct {
 	Name       string
 	MountPoint string // empty when locked
 	Unlocked   bool
+	ReadOnly   bool // mounted read-only (from the config)
 }
 
 // EventKind says what happened to a vault.
@@ -162,7 +163,7 @@ func (m *Manager) unlock(vaultPath string, password []byte, mountPoint string) (
 		cleanupDir()
 		return Status{}, err
 	}
-	cfs := cryptofs.New(v)
+	cfs := cryptofs.New(v, target.ReadOnly)
 	server, err := fusefs.Mount(cfs, target.MountPoint, fusefs.Options{
 		Name:  "cryptik:" + target.Name,
 		Debug: m.opts.Debug,
@@ -174,7 +175,7 @@ func (m *Manager) unlock(vaultPath string, password []byte, mountPoint string) (
 	}
 
 	mt := &mount{
-		status:   Status{VaultPath: vaultPath, Name: target.Name, MountPoint: target.MountPoint, Unlocked: true},
+		status:   Status{VaultPath: vaultPath, Name: target.Name, MountPoint: target.MountPoint, Unlocked: true, ReadOnly: target.ReadOnly},
 		fs:       cfs,
 		server:   server,
 		created:  created,

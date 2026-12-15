@@ -8,7 +8,9 @@ locks it again.
 Works on any folder: local disk, USB, or an rclone mount such as a Hetzner
 Storage Box. Vaults stay fully compatible with the official Cryptomator apps.
 
-**Status:** read-only (v1). Vault format 8 (Cryptomator 1.6+), password vaults.
+**Status:** read and write. Vault format 8 (Cryptomator 1.6+), password
+vaults. Checked against Cryptomator's own vault library in both directions
+(see [Compatibility](#compatibility)).
 
 ## Architecture
 
@@ -16,7 +18,7 @@ Storage Box. Vaults stay fully compatible with the official Cryptomator apps.
 Nautilus extension (nautilus/cryptik.py)   menus, password dialog, emblems
         │ D-Bus, session bus: io.github.tneilc.Cryptik
 cryptikd (Go)                              keys in RAM, mounts, auto-lock
-        │ FUSE, read-only
+        │ FUSE (read-write, or read-only per config)
 ~/Vaults/<name>   ← decrypted view
         │ plain file access
 <vault folder>    ← e.g. ~/StorageBox/MyVault on an rclone mount
@@ -26,7 +28,7 @@ cryptikd (Go)                              keys in RAM, mounts, auto-lock
 |---|---|
 | `internal/primitive` | AES-SIV, AES-CMAC, AES key wrap (checked against RFC vectors) |
 | `internal/vault` | masterkey, `vault.cryptomator`, name and content crypto (`SIV_GCM`, `SIV_CTRMAC`) |
-| `internal/cryptofs` | cleartext view: list, look up, stat, read chunk-by-chunk; lockable |
+| `internal/cryptofs` | cleartext view: list, read, write (chunk read-modify-write), create, rename, delete; lockable |
 | `internal/fusefs` | FUSE layer (go-fuse v2), unmount / force-unmount |
 | `internal/manager` | unlock → mount, lock → unmount + wipe keys; shared by daemon and CLI |
 | `internal/config` | `~/.config/cryptik/config.toml` |
@@ -99,8 +101,12 @@ name = "Personal"
 mount_point = "~/Documents/Private"
 ```
 
-For vaults on an rclone mount, `--vfs-cache-mode full --dir-cache-time 1h`
-helps a lot.
+`read_only = true` (globally or per `[[vault]]`) mounts vaults without write
+access, e.g. for a vault you only want to browse.
+
+For vaults on an rclone mount use `--vfs-cache-mode full` (needed for
+writing: files are changed in place, 32 KiB at a time) and
+`--dir-cache-time 1h` (fewer round trips).
 
 ## Locking
 
@@ -112,6 +118,22 @@ helps a lot.
 - Stopping the daemon (logout, `systemctl --user stop cryptikd`, Ctrl-C)
   force-locks everything.
 - If the daemon ever crashes, the next unlock clears its stale mount.
+
+## Compatibility
+
+`interop/run.sh` checks cryptik against **cryptofs**, the Java library that
+reads and writes vaults inside the Cryptomator apps, for both cipher modes:
+
+1. Cryptomator writes a test tree, cryptik must read every byte back.
+2. cryptik renames (short ↔ long names, across folders), writes across chunk
+   boundaries, writes past the end, truncates, deletes, creates; Cryptomator
+   must see exactly the same result as a plain folder given the same edits.
+3. Cryptomator edits that vault further; cryptik must read the result.
+4. cryptik creates a vault from scratch; Cryptomator must read it.
+5. Cryptomator's recovery code must decrypt every `dirid.c9r` cryptik wrote.
+
+It needs Java 25+ and Maven; by default it looks in
+`~/.cache/cryptik-interop/{jdk,maven}` (or set `JAVA` and `MVN`).
 
 ## Development notes
 
@@ -126,14 +148,20 @@ the real Cryptomator app.
 - Keys live only in daemon memory and are wiped on lock (best effort in Go).
 - A listing treats every `.c9r` folder as a directory without checking
   (saves a round trip per subfolder on rclone); lookups resolve dir vs symlink.
-- Directory IDs are cached per ciphertext path (fine while read-only).
+- Directory IDs are cached per ciphertext path and kept up to date on
+  rename/rmdir. Changes made to the same vault from another computer at the
+  same time can confuse the cache until the next unlock.
+- Writes keep plaintext only in memory (at most 2 MiB per open file) and
+  re-encrypt each changed chunk with a fresh nonce, in place, like Cryptomator.
+- Mode, owner and xattr changes are accepted and ignored: the vault format
+  doesn't store them.
 - Sync-conflict copies and foreign files in the vault are skipped.
 
 ## Roadmap
 
 1. ✅ Core library + CLI
-2. ✅ Read-only FUSE mount
+2. ✅ FUSE mount
 3. ✅ Daemon, D-Bus API, auto-lock, config
-4. ✅ Nautilus extension, PKGBUILD (*first run on Arch pending*)
-5. "Remember password" with GNOME Keyring
-6. Write support, then "Create vault"
+4. ✅ Nautilus extension, PKGBUILD
+5. ✅ Write support (*verified against cryptofs; first FUSE run on Arch pending*)
+6. "Create New Vault…" and "Change Password"

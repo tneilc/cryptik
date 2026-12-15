@@ -115,7 +115,7 @@ func cmdLs(args []string) error {
 		return err
 	}
 	defer v.Close()
-	fsys := cryptofs.New(v)
+	fsys := cryptofs.New(v, true)
 	p := "/"
 	if len(args) == 2 {
 		p = args[1]
@@ -166,12 +166,12 @@ func cmdCat(args []string) error {
 		return err
 	}
 	defer v.Close()
-	fsys := cryptofs.New(v)
+	fsys := cryptofs.New(v, true)
 	e, _, err := fsys.Resolve(args[1])
 	if err != nil {
 		return err
 	}
-	f, err := fsys.Open(e)
+	f, err := fsys.Open(e, false)
 	if err != nil {
 		return err
 	}

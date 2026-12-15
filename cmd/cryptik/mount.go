@@ -57,7 +57,11 @@ func cmdMount(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Unlocked %s at %s (read-only). Press Ctrl-C to lock.\n", vaultDir, st.MountPoint)
+	mode := "read-write"
+	if st.ReadOnly {
+		mode = "read-only"
+	}
+	fmt.Fprintf(os.Stderr, "Unlocked %s at %s (%s). Press Ctrl-C to lock.\n", vaultDir, st.MountPoint, mode)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)

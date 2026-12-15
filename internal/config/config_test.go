@@ -42,6 +42,7 @@ force = true
 [[vault]]
 path = "~/StorageBox/Personal/"
 name = "Private"
+read_only = true
 
 [[vault]]
 path = "/data/Work"
@@ -53,13 +54,13 @@ mount_point = "~/Documents/Work"
 	if c.MountDir != home+"/Mounts" || c.OpenAfterUnlock || c.AutoLock != (AutoLock{false, true, 15, true}) {
 		t.Fatalf("got %+v", c)
 	}
-	if got := c.TargetFor(home + "/StorageBox/Personal"); got != (Target{"Private", home + "/Mounts/Private"}) {
+	if got := c.TargetFor(home + "/StorageBox/Personal"); got != (Target{"Private", home + "/Mounts/Private", true}) {
 		t.Errorf("Personal target = %+v", got)
 	}
-	if got := c.TargetFor("/data/Work"); got != (Target{"Work", home + "/Documents/Work"}) {
+	if got := c.TargetFor("/data/Work"); got != (Target{"Work", home + "/Documents/Work", false}) {
 		t.Errorf("Work target = %+v", got)
 	}
-	if got := c.TargetFor("/elsewhere/Other"); got != (Target{"Other", home + "/Mounts/Other"}) {
+	if got := c.TargetFor("/elsewhere/Other"); got != (Target{"Other", home + "/Mounts/Other", false}) {
 		t.Errorf("unlisted target = %+v", got)
 	}
 }
