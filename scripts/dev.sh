@@ -44,12 +44,17 @@ fi
 # first in PATH (venv, pyenv, conda...), so check with that one.
 if ! gi_err=$(/usr/bin/python3 -c '
 import gi
-gi.require_version("Nautilus", "4.0")
+for v in ("4.1", "4.0"):
+    try:
+        gi.require_version("Nautilus", v)
+        break
+    except ValueError:
+        pass
 gi.require_version("Adw", "1")
 from gi.repository import Nautilus, Adw' 2>&1); then
 	die "the system Python can't load what the extension needs:
 $gi_err
-(needs packages: nautilus, python-gobject, libadwaita)"
+(needs packages: libnautilus-extension, python-gobject, libadwaita)"
 fi
 
 if [[ -e /usr/share/nautilus-python/extensions/cryptik.py ]]; then

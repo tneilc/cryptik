@@ -7,7 +7,7 @@ pkgdesc="Unlock Cryptomator vaults from Nautilus"
 arch=('x86_64' 'aarch64')
 url="https://github.com/tneilc/cryptik"
 license=('LicenseRef-unknown')
-depends=('glibc' 'fuse3' 'nautilus' 'python-nautilus' 'libadwaita')
+depends=('glibc' 'fuse3' 'nautilus' 'libnautilus-extension' 'python-nautilus' 'python-gobject' 'libadwaita')
 makedepends=('go' 'git')
 optdepends=('rclone: keep vaults on cloud storage such as a Hetzner Storage Box')
 

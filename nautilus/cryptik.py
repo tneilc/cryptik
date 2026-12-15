@@ -9,7 +9,12 @@ import os
 
 import gi
 
-gi.require_version("Nautilus", "4.0")
+for _version in ("4.1", "4.0"):  # Nautilus 51+ ships 4.1, Nautilus 43–50 ship 4.0
+    try:
+        gi.require_version("Nautilus", _version)
+        break
+    except ValueError:
+        continue
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, GObject, Gtk, Nautilus  # noqa: E402
