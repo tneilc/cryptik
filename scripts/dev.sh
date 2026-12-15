@@ -2,8 +2,10 @@
 # Run cryptik from the source tree without installing anything system-wide.
 #
 #   scripts/dev.sh          build, link the Nautilus extension into ~/.local,
-#                           restart Nautilus, run cryptikd here in the foreground
-#   scripts/dev.sh unlink   remove the extension link again
+#                           restart Nautilus, run cryptikd here in the foreground.
+#                           Ctrl-C locks all vaults, removes the link and
+#                           restarts Nautilus, so nothing is left behind.
+#   scripts/dev.sh unlink   remove the link by hand (e.g. after a crash)
 #
 # Extra arguments go to cryptikd, e.g. `scripts/dev.sh -fuse-debug`.
 # To see the extension's own logs, run in a second terminal:
@@ -13,14 +15,23 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 ext_dir="${XDG_DATA_HOME:-$HOME/.local/share}/nautilus-python/extensions"
 link="$ext_dir/cryptik.py"
+target="$root/nautilus/cryptik.py"
 
 die()  { echo "dev.sh: $*" >&2; exit 1; }
 warn() { echo "dev.sh: warning: $*" >&2; }
 
+# unlink removes the extension link, but only if it is ours, and restarts
+# Nautilus so the menu items disappear.
+unlink_extension() {
+	if [[ -L "$link" && "$(readlink "$link")" == "$target" ]]; then
+		rm -f "$link"
+		nautilus -q 2>/dev/null || true
+		echo "Extension unlinked and Nautilus restarted; nothing from this session is left installed."
+	fi
+}
+
 if [[ "${1:-}" == "unlink" ]]; then
-	rm -f "$link"
-	nautilus -q 2>/dev/null || true
-	echo "Removed $link (Nautilus restarts without it next time you open it)."
+	unlink_extension
 	exit 0
 fi
 
@@ -32,6 +43,9 @@ python3 -c 'import gi; gi.require_version("Nautilus", "4.0")' 2>/dev/null \
 if [[ -e /usr/share/nautilus-python/extensions/cryptik.py ]]; then
 	warn "the installed package's extension is also present, so menu items will show twice"
 fi
+if [[ -e "$link" && ! ( -L "$link" && "$(readlink "$link")" == "$target" ) ]]; then
+	die "$link exists and isn't this checkout's link; move it away first"
+fi
 if systemctl --user is-active --quiet cryptikd 2>/dev/null; then
 	echo "Stopping the installed cryptikd so this one can take its place..."
 	systemctl --user stop cryptikd
@@ -39,13 +53,22 @@ fi
 
 make -C "$root" build >/dev/null
 mkdir -p "$ext_dir"
-ln -sfn "$root/nautilus/cryptik.py" "$link"
+ln -sfn "$target" "$link"
+# From here on, always clean up: normal exit, Ctrl-C, closed terminal, errors.
+trap unlink_extension EXIT
 nautilus -q 2>/dev/null || true
 
 cat <<EOF
 Extension linked: $link -> nautilus/cryptik.py
 Nautilus was restarted; open it and right-click a vault folder.
-Running cryptikd in the foreground. Ctrl-C stops it and locks all vaults.
+Running cryptikd in the foreground. Ctrl-C locks all vaults and unlinks the extension.
 
 EOF
-exec "$root/bin/cryptikd" -v "$@"
+
+# Ctrl-C (or a closed terminal) reaches cryptikd too, which locks every vault
+# and exits. The no-op traps keep this script alive until it has finished,
+# so the EXIT trap runs after the vaults are locked, not before.
+trap ':' INT TERM HUP
+status=0
+"$root/bin/cryptikd" -v "$@" || status=$?
+exit "$status"

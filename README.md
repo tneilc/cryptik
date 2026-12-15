@@ -51,7 +51,9 @@ Logs: `journalctl --user -u cryptikd -f`.
 sudo pacman -S go fuse3 python-nautilus
 scripts/dev.sh            # builds, links the extension into ~/.local/share,
                           # restarts Nautilus, runs cryptikd in this terminal
-scripts/dev.sh unlink     # remove the extension link afterwards
+                          # Ctrl-C locks all vaults, removes the extension link
+                          # and restarts Nautilus: nothing is left behind
+scripts/dev.sh unlink     # remove the link by hand (only needed after a crash)
 ```
 
 Second terminal, to drive the daemon without Nautilus:
