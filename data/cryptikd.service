@@ -1,0 +1,13 @@
+[Unit]
+Description=Cryptik: Cryptomator vaults for Nautilus
+Documentation=https://github.com/tneilc/cryptik
+
+[Service]
+Type=dbus
+BusName=io.github.tneilc.Cryptik
+ExecStart=/usr/bin/cryptikd
+Restart=on-failure
+# Stopping force-locks every vault; give FUSE a moment to unmount.
+TimeoutStopSec=15
+# No filesystem sandboxing on purpose: the daemon must mount FUSE
+# filesystems inside your home folder, visible to your session.

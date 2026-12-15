@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=io.github.tneilc.Cryptik
+Exec=/usr/bin/cryptikd
+SystemdService=cryptikd.service

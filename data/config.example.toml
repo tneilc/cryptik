@@ -1,0 +1,21 @@
+# cryptik configuration: copy to ~/.config/cryptik/config.toml
+# Every setting is optional; the values below are the defaults.
+# Check what cryptik sees with: cryptik config
+
+# Where unlocked vaults appear, one folder per vault.
+mount_dir = "~/Vaults"
+
+# Open a Nautilus window on the vault after unlocking.
+open_after_unlock = true
+
+[auto_lock]
+on_suspend     = true   # lock before the computer sleeps
+on_screen_lock = false  # lock when the screen locks
+idle_minutes   = 0      # lock after N minutes without file access; 0 = never
+force          = false  # also lock vaults with open files (they get I/O errors)
+
+# Optional per-vault overrides, matched by the vault folder's path.
+# [[vault]]
+# path        = "~/StorageBox/Personal"
+# name        = "Personal"             # folder name under mount_dir
+# mount_point = "~/Documents/Private"  # use this folder instead of mount_dir/name

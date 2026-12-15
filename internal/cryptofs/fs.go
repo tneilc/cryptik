@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tneilc/cryptik/internal/vault"
@@ -71,17 +72,28 @@ type Info struct {
 	ModTime time.Time
 }
 
-// FS is a read-only view of an unlocked vault.
+// FS is a read-only view of an unlocked vault. All methods are safe for
+// concurrent use. After Close every method fails with ErrLocked.
 type FS struct {
 	v *vault.Vault
 
+	// closeMu is held for reading by every operation and for writing by
+	// Close, so keys are never wiped while an operation is using them.
+	closeMu sync.RWMutex
+	closed  bool
+
+	lastAccess atomic.Int64 // unix nanoseconds, for idle auto-lock
+
 	mu     sync.Mutex
 	dirIDs map[string]string // Node path -> directory ID
+	files  map[*File]struct{}
 }
 
-// New wraps an unlocked vault. The FS does not take ownership of v.
+// New wraps an unlocked vault. The FS takes ownership of v: Close wipes it.
 func New(v *vault.Vault) *FS {
-	return &FS{v: v, dirIDs: map[string]string{}}
+	f := &FS{v: v, dirIDs: map[string]string{}, files: map[*File]struct{}{}}
+	f.lastAccess.Store(time.Now().UnixNano())
+	return f
 }
 
 // Vault returns the underlying vault.
@@ -90,7 +102,7 @@ func (f *FS) Vault() *vault.Vault { return f.v }
 // ReadDir lists the cleartext entries of the directory with dirID.
 // Entries that fail to decrypt (sync conflict copies, foreign files) are
 // skipped.
-func (f *FS) ReadDir(dirID string) ([]Entry, error) {
+func (f *FS) readDir(dirID string) ([]Entry, error) {
 	dataPath := f.v.DataPath(dirID)
 	ents, err := os.ReadDir(dataPath)
 	if err != nil {
@@ -170,7 +182,7 @@ func (f *FS) resolveKind(e *Entry) error {
 }
 
 // Lookup finds name in the directory with dirID without listing it.
-func (f *FS) Lookup(dirID, name string) (Entry, error) {
+func (f *FS) lookup(dirID, name string) (Entry, error) {
 	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
 		return Entry{}, fs.ErrNotExist
 	}
@@ -205,7 +217,7 @@ func (f *FS) Lookup(dirID, name string) (Entry, error) {
 // Resolve walks a slash-separated cleartext path from the root. It returns
 // the entry and, for directories, its directory ID. The root itself is
 // returned as an Entry with Kind KindDir and empty Name.
-func (f *FS) Resolve(p string) (Entry, string, error) {
+func (f *FS) resolve(p string) (Entry, string, error) {
 	dirID := vault.RootDirID
 	e := Entry{Kind: KindDir, Node: f.v.DataPath(dirID), resolved: true}
 	for _, part := range strings.Split(path.Clean("/"+p), "/") {
@@ -216,11 +228,11 @@ func (f *FS) Resolve(p string) (Entry, string, error) {
 			return Entry{}, "", fmt.Errorf("%s: not a directory", e.Name)
 		}
 		var err error
-		if e, err = f.Lookup(dirID, part); err != nil {
+		if e, err = f.lookup(dirID, part); err != nil {
 			return Entry{}, "", fmt.Errorf("%s: %w", part, err)
 		}
 		if e.Kind == KindDir {
-			if dirID, err = f.DirID(e); err != nil {
+			if dirID, err = f.getDirID(e); err != nil {
 				return Entry{}, "", err
 			}
 		}
@@ -229,7 +241,7 @@ func (f *FS) Resolve(p string) (Entry, string, error) {
 }
 
 // DirID returns the directory ID of a directory entry (cached).
-func (f *FS) DirID(e Entry) (string, error) {
+func (f *FS) getDirID(e Entry) (string, error) {
 	if e.Kind != KindDir {
 		return "", fmt.Errorf("%s: not a directory", e.Name)
 	}
@@ -255,7 +267,7 @@ func (f *FS) DirID(e Entry) (string, error) {
 
 // Stat returns cleartext metadata. It resolves the entry's kind if ReadDir
 // left it unchecked, so the returned Kind is authoritative.
-func (f *FS) Stat(e Entry) (Info, error) {
+func (f *FS) stat(e Entry) (Info, error) {
 	if err := f.resolveKind(&e); err != nil {
 		return Info{}, err
 	}
@@ -278,7 +290,7 @@ func (f *FS) Stat(e Entry) (Info, error) {
 }
 
 // Readlink returns a symlink's cleartext target.
-func (f *FS) Readlink(e Entry) (string, error) {
+func (f *FS) readlink(e Entry) (string, error) {
 	if err := f.resolveKind(&e); err != nil {
 		return "", err
 	}

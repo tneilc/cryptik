@@ -13,6 +13,7 @@ import (
 // File is an open cleartext file. It implements io.ReaderAt and is safe for
 // concurrent use.
 type File struct {
+	fs     *FS // set by FS.Open
 	name   string
 	f      *os.File
 	c      vault.ContentCryptor
@@ -26,7 +27,7 @@ type File struct {
 }
 
 // Open opens a file entry for reading.
-func (f *FS) Open(e Entry) (*File, error) {
+func (f *FS) open(e Entry) (*File, error) {
 	if err := f.resolveKind(&e); err != nil {
 		return nil, err
 	}
@@ -77,6 +78,10 @@ func (f *File) ReadAt(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, errors.New("negative offset")
 	}
+	if err := f.fs.enter(); err != nil {
+		return 0, err
+	}
+	defer f.fs.leave()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.f == nil {
@@ -126,6 +131,15 @@ func (f *File) chunk(idx int64) ([]byte, error) {
 
 // Close releases the file and wipes its content key and cached plaintext.
 func (f *File) Close() error {
+	f.fs.mu.Lock()
+	delete(f.fs.files, f)
+	f.fs.mu.Unlock()
+	return f.close()
+}
+
+// close does the work of Close without touching the FS's file set. Lock
+// order is FS.closeMu, then File.mu, then FS.mu.
+func (f *File) close() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.f == nil {

@@ -297,3 +297,58 @@ func TestCorruptChunk(t *testing.T) {
 		t.Fatalf("corrupt chunk 1: err = %v", err)
 	}
 }
+
+func TestCloseLocksEverything(t *testing.T) {
+	fsys, _ := fixture(t, vault.CipherComboGCM)
+	e, _, _ := fsys.Resolve("big.bin")
+	f, err := fsys.Open(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys.Close()
+	if _, err := f.ReadAt(make([]byte, 10), 0); !errors.Is(err, ErrLocked) {
+		t.Errorf("read after lock: %v", err)
+	}
+	if _, err := fsys.ReadDir(vault.RootDirID); !errors.Is(err, ErrLocked) {
+		t.Errorf("readdir after lock: %v", err)
+	}
+	if _, _, err := fsys.Resolve("hello.txt"); !errors.Is(err, ErrLocked) {
+		t.Errorf("resolve after lock: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Errorf("closing a file after lock: %v", err)
+	}
+	fsys.Close() // idempotent
+}
+
+func TestCloseWhileReading(t *testing.T) {
+	fsys, big := fixture(t, vault.CipherComboCTRMAC)
+	e, _, _ := fsys.Resolve("big.bin")
+	done := make(chan struct{})
+	for range 8 {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			f, err := fsys.Open(e)
+			if err != nil {
+				return // already locked
+			}
+			defer f.Close()
+			buf := make([]byte, 4096)
+			for i := 0; ; i++ {
+				off := int64(i*4096) % int64(len(big))
+				n, err := f.ReadAt(buf, off)
+				if errors.Is(err, ErrLocked) {
+					return
+				}
+				if err != nil && err != io.EOF || !bytes.Equal(buf[:n], big[off:off+int64(n)]) {
+					t.Errorf("bad read before lock: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	fsys.Close()
+	for range 8 {
+		<-done
+	}
+}

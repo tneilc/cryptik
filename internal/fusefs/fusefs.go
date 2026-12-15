@@ -74,6 +74,8 @@ func errno(op string, err error) syscall.Errno {
 		return syscall.ENOENT
 	case errors.Is(err, fs.ErrPermission):
 		return syscall.EACCES
+	case errors.Is(err, cryptofs.ErrLocked):
+		return syscall.EIO // force-locked while in use; expected, not logged
 	}
 	log.Printf("%s: %v", op, err)
 	return syscall.EIO

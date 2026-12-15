@@ -1,0 +1,36 @@
+# Builds the package from this git checkout:
+#   cd packaging/arch && makepkg -si
+pkgname=cryptik
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Unlock Cryptomator vaults from Nautilus"
+arch=('x86_64' 'aarch64')
+url="https://github.com/tneilc/cryptik"
+license=('LicenseRef-unknown')
+depends=('glibc' 'fuse3' 'nautilus' 'python-nautilus' 'libadwaita')
+makedepends=('go' 'git')
+optdepends=('rclone: keep vaults on cloud storage such as a Hetzner Storage Box')
+
+_src() { cd "$startdir/../.."; }
+
+pkgver() {
+	_src
+	printf "0.1.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+	_src
+	export CGO_CPPFLAGS="${CPPFLAGS}" CGO_CFLAGS="${CFLAGS}" CGO_CXXFLAGS="${CXXFLAGS}" CGO_LDFLAGS="${LDFLAGS}"
+	export GOFLAGS="-buildmode=pie -trimpath -ldflags=-linkmode=external -mod=readonly -modcacherw"
+	make build
+}
+
+check() {
+	_src
+	go test ./...
+}
+
+package() {
+	_src
+	make DESTDIR="$pkgdir" PREFIX=/usr install
+}
