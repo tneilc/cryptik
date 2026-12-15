@@ -217,17 +217,49 @@ func cmdMount(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "Unlocked %s at %s (read-only). Press Ctrl-C to lock.\n", vaultDir, mountpoint)
 
+	// Wait returns on any unmount: ours, fusermount3 -u, or Nautilus eject.
+	done := make(chan struct{})
+	go func() { server.Wait(); close(done) }()
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	go func() {
-		<-sig
-		if err := server.Unmount(); err != nil {
-			fmt.Fprintf(os.Stderr, "cryptik: unmount: %v (close files open in the vault and try again)\n", err)
+	defer signal.Stop(sig)
+
+	busy := false // a clean lock already failed; the next signal forces
+	for {
+		select {
+		case <-done:
+			fmt.Fprintln(os.Stderr, "Locked.")
+			return nil
+		case s := <-sig:
+			if !busy && s == os.Interrupt {
+				err := fusefs.Unmount(server, mountpoint)
+				if err == nil {
+					continue // done fires next
+				}
+				busy = true
+				fmt.Fprintf(os.Stderr, "Can't lock: %v\nClose those and press Ctrl-C again, or press Ctrl-C again now to force-lock.\n", err)
+				continue
+			}
+			// Second Ctrl-C, or SIGTERM/SIGHUP (logout, shutdown): force.
+			// Clean unmount first in case the user closed things meanwhile.
+			if fusefs.Unmount(server, mountpoint) == nil {
+				continue
+			}
+			if err := fusefs.ForceUnmount(mountpoint); err != nil {
+				return fmt.Errorf("force-lock failed: %w", err)
+			}
+			// Exit right away rather than return: the FUSE server may still be
+			// answering requests, and wiping keys under it would race. Exiting
+			// drops the keys with the process and closes the FUSE connection,
+			// so files still open in the vault fail with I/O errors.
+			if created {
+				os.Remove(mountpoint)
+			}
+			fmt.Fprintln(os.Stderr, "Force-locked.")
+			os.Exit(0)
 		}
-	}()
-	server.Wait() // returns on Ctrl-C, fusermount3 -u, or the Nautilus eject button
-	fmt.Fprintln(os.Stderr, "Locked.")
-	return nil
+	}
 }
 
 // prepareMountpoint makes sure mountpoint is an empty directory, creating it
