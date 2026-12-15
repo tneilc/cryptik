@@ -37,8 +37,20 @@ fi
 
 command -v go >/dev/null          || die "Go is missing: sudo pacman -S go"
 command -v fusermount3 >/dev/null || die "FUSE is missing: sudo pacman -S fuse3"
-python3 -c 'import gi; gi.require_version("Nautilus", "4.0")' 2>/dev/null \
-	|| die "nautilus-python is missing: sudo pacman -S python-nautilus"
+if command -v pacman >/dev/null && ! pacman -Q python-nautilus >/dev/null 2>&1; then
+	die "nautilus-python is missing: sudo pacman -S python-nautilus"
+fi
+# Nautilus runs extensions with the system Python, not whatever python3 is
+# first in PATH (venv, pyenv, conda...), so check with that one.
+if ! gi_err=$(/usr/bin/python3 -c '
+import gi
+gi.require_version("Nautilus", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Nautilus, Adw' 2>&1); then
+	die "the system Python can't load what the extension needs:
+$gi_err
+(needs packages: nautilus, python-gobject, libadwaita)"
+fi
 
 if [[ -e /usr/share/nautilus-python/extensions/cryptik.py ]]; then
 	warn "the installed package's extension is also present, so menu items will show twice"
