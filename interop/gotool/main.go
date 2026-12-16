@@ -9,6 +9,7 @@
 //	gotool dumpdir <dir>                        list a plain folder, same format
 //	gotool mutate  <vault> <password> <mirror>  apply the same edits to both
 //	gotool passwd  <vault> <old> <new>          change the password
+//	gotool conflicts <vault> <password>         add sync-conflict copies (no listing)
 package main
 
 import (
@@ -61,6 +62,8 @@ func run(a []string) error {
 		return dumpVault(fsys, "", vault.RootDirID)
 	case "mutate":
 		return mutate(&vaultTree{fsys}, &dirTree{a[3]})
+	case "conflicts":
+		return makeConflicts(fsys)
 	}
 	return fmt.Errorf("unknown command %q", a[0])
 }
@@ -430,4 +433,62 @@ func (v *vaultTree) symlink(p, target string) error {
 	}
 	_, err = v.fs.Symlink(id, name, target)
 	return err
+}
+
+// --- sync conflicts --------------------------------------------------------
+
+// makeConflicts copies ciphertext nodes the way sync tools do when two
+// devices change the same file, without listing any folder (listing would
+// resolve them). Shortened (.c9s) names are left out: Cryptomator doesn't
+// resolve those.
+func makeConflicts(fsys *cryptofs.FS) error {
+	copies := []struct {
+		path, suffix string
+		dropOriginal bool
+	}{
+		{"plain.txt", " (1)", false},
+		{"small", " (Conflict 2026-12-16 1043)", false},
+		{"big.bin", "-conflict", false},
+		{"chunk-exact", "_conflict-2026", false},
+		{unicode, " (1)", false},
+		{"one-byte", " (1)", true}, // only the copy is left
+		{"nested", " (1)", false},  // a duplicate of the same folder
+		{"link-rel", " (1)", false},
+		{"nested/a/sibling.bin", " (2)", false},
+	}
+	for _, c := range copies {
+		e, _, err := fsys.Resolve(c.path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", c.path, err)
+		}
+		ext := filepath.Ext(e.Node)
+		dst := strings.TrimSuffix(e.Node, ext) + c.suffix + ext
+		if err := copyPath(e.Node, dst); err != nil {
+			return err
+		}
+		if c.dropOriginal {
+			if err := os.RemoveAll(e.Node); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func copyPath(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		to := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o700)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(to, b, 0o600)
+	})
 }

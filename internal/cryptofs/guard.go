@@ -74,7 +74,13 @@ func (f *FS) ReadDir(dirID string) ([]Entry, error) {
 		return nil, err
 	}
 	defer f.leave()
-	return f.readDir(dirID)
+	ents, conflicts, err := f.listDir(dirID)
+	if err != nil || len(conflicts) == 0 || f.readOnly {
+		return ents, err
+	}
+	f.nsMu.Lock()
+	defer f.nsMu.Unlock()
+	return append(ents, f.resolveConflicts(dirID, conflicts)...), nil
 }
 
 // Lookup finds name in the directory with dirID without listing it.

@@ -91,6 +91,23 @@ for combo in SIV_GCM SIV_CTRMAC; do
 	echo "  ok    Cryptomator rejects the old password"
 	go_tool passwd "$v" "$pw2" "$pw"
 
+	# Sync conflicts: identical copies resolved by each side must match.
+	go_tool conflicts "$v2" "$pw"
+	cp -R "$v2" "$work/$combo-conflicts-java"
+	cp -R "$v2" "$work/$combo-conflicts-go"
+	# The first listing resolves. (Cryptomator's first listing shows a removed
+	# duplicate folder's original twice, so compare the second.)
+	java_tool dump "$work/$combo-conflicts-java" "$pw" >/dev/null
+	go_tool dump "$work/$combo-conflicts-go" "$pw" >/dev/null
+	java_tool dump "$work/$combo-conflicts-java" "$pw" >"$work/expect"
+	go_tool dump "$work/$combo-conflicts-go" "$pw" >"$work/out"
+	compare "cryptik resolves sync conflicts exactly like Cryptomator" "$work/expect" "$work/out"
+	go_tool dump "$work/$combo-conflicts-java" "$pw" >"$work/out"
+	compare "cryptik reads a vault after Cryptomator resolved conflicts" "$work/expect" "$work/out"
+	java_tool dump "$work/$combo-conflicts-go" "$pw" >"$work/out"
+	compare "Cryptomator reads a vault after cryptik resolved conflicts" "$work/expect" "$work/out"
+	rm -rf "$work/$combo-conflicts-java" "$work/$combo-conflicts-go"
+
 	for vv in "$v" "$v2"; do
 		n=$(java_tool check-dirids "$vv" "$pw" "$combo")
 		echo "  ok    Cryptomator verifies all $n dirid.c9r backups in $(basename "$vv")"

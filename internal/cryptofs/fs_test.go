@@ -121,10 +121,10 @@ func fixture(t *testing.T, combo string) (*FS, []byte) {
 	b.mkdir(root, longName+".d")
 	b.symlink(root, "link", "docs/sub/deep.txt")
 
-	// Noise a real synced vault contains: a sync-client conflict copy and
-	// an unrelated file. Both must be ignored.
+	// Noise a real synced vault contains: a sync-client conflict copy (shown
+	// as "hello (1).txt", see conflict_test.go) and an unrelated file.
 	enc := b.v.Names.EncryptName("hello.txt", root)
-	b.must(os.WriteFile(filepath.Join(b.v.DataPath(root), enc+" (1).c9r"), []byte("x"), 0o600))
+	b.must(os.WriteFile(filepath.Join(b.v.DataPath(root), enc+" (1).c9r"), b.encrypt([]byte("hello from the other device")), 0o600))
 	b.must(os.WriteFile(filepath.Join(b.v.DataPath(root), ".DS_Store"), []byte("x"), 0o600))
 	return New(b.v, false), big
 }
@@ -153,7 +153,7 @@ func TestReadDir(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"big.bin", "docs", "empty", "hello.txt", "link", longName + ".d"}
+		want := []string{"big.bin", "docs", "empty", "hello (1).txt", "hello.txt", "link", longName + ".d"}
 		slices.Sort(want)
 		if got := names(root); !slices.Equal(got, want) {
 			t.Fatalf("root = %q\nwant  %q", got, want)

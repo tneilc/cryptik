@@ -108,55 +108,92 @@ func (f *FS) Vault() *vault.Vault { return f.v }
 // ReadOnly reports whether the FS refuses changes.
 func (f *FS) ReadOnly() bool { return f.readOnly }
 
-// ReadDir lists the cleartext entries of the directory with dirID.
-// Entries that fail to decrypt (sync conflict copies, foreign files) are
+// readDir lists the cleartext entries of the directory with dirID. Entries
+// that fail to decrypt (foreign files, unresolved sync conflicts) are
 // skipped.
 func (f *FS) readDir(dirID string) ([]Entry, error) {
+	ents, _, err := f.listDir(dirID)
+	return ents, err
+}
+
+// listDir is readDir that also returns the sync-conflict copies it found
+// (see conflict.go).
+func (f *FS) listDir(dirID string) ([]Entry, []conflict, error) {
 	dataPath := f.v.DataPath(dirID)
 	ents, err := os.ReadDir(dataPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]Entry, 0, len(ents))
+	var conflicts []conflict
 	for _, de := range ents {
-		e, ok := f.entryFromListing(dataPath, dirID, de)
-		if ok {
+		e, c, kind := f.entryFromListing(dataPath, dirID, de)
+		switch kind {
+		case listedEntry:
 			out = append(out, e)
+		case listedConflict:
+			conflicts = append(conflicts, c)
 		}
 	}
-	return out, nil
+	return out, conflicts, nil
 }
 
-func (f *FS) entryFromListing(dataPath, dirID string, de fs.DirEntry) (Entry, bool) {
+const (
+	listedNothing = iota
+	listedEntry
+	listedConflict
+)
+
+func (f *FS) entryFromListing(dataPath, dirID string, de fs.DirEntry) (Entry, conflict, int) {
 	name := de.Name()
 	node := filepath.Join(dataPath, name)
 	switch {
 	case strings.HasSuffix(name, vault.EncryptedExt) && name != vault.DirIDBackup:
 		plain, err := f.v.Names.DecryptName(strings.TrimSuffix(name, vault.EncryptedExt), dirID)
 		if err != nil {
-			return Entry{}, false
+			if c, ok := f.findConflict(dataPath, dirID, de); ok {
+				return Entry{}, c, listedConflict
+			}
+			return Entry{}, conflict{}, listedNothing
 		}
 		if !de.IsDir() {
-			return Entry{Name: plain, Kind: KindFile, Node: node, resolved: true}, true
+			return Entry{Name: plain, Kind: KindFile, Node: node, resolved: true}, conflict{}, listedEntry
 		}
 		// Folder: a directory (dir.c9r) or a symlink (symlink.c9r). Directories
 		// are far more common, so assume one until Lookup checks.
-		return Entry{Name: plain, Kind: KindDir, Node: node}, true
+		return Entry{Name: plain, Kind: KindDir, Node: node}, conflict{}, listedEntry
 
 	case strings.HasSuffix(name, vault.ShortenedExt) && de.IsDir():
-		e, err := f.resolveShortened(node, dirID)
-		return e, err == nil
+		long, plain, err := f.readLongName(node, dirID)
+		if err != nil {
+			return Entry{}, conflict{}, listedNothing
+		}
+		if c, ok := shortenedConflict(dataPath, name, long, plain); ok {
+			return Entry{}, c, listedConflict
+		}
+		e := Entry{Name: plain, Node: node, shortened: true}
+		if f.resolveKind(&e) != nil {
+			return Entry{}, conflict{}, listedNothing
+		}
+		return e, conflict{}, listedEntry
 	}
-	return Entry{}, false
+	return Entry{}, conflict{}, listedNothing
+}
+
+// readLongName reads a .c9s folder's name.c9s and decrypts it. It returns
+// the long ciphertext name (with .c9r) and the cleartext name.
+func (f *FS) readLongName(node, dirID string) (string, string, error) {
+	raw, err := readSmall(filepath.Join(node, vault.LongNameFile))
+	if err != nil {
+		return "", "", err
+	}
+	long := strings.TrimSpace(string(raw))
+	plain, err := f.v.Names.DecryptName(strings.TrimSuffix(long, vault.EncryptedExt), dirID)
+	return long, plain, err
 }
 
 func (f *FS) resolveShortened(node, dirID string) (Entry, error) {
-	long, err := readSmall(filepath.Join(node, vault.LongNameFile))
-	if err != nil {
-		return Entry{}, err
-	}
-	enc := strings.TrimSuffix(strings.TrimSpace(string(long)), vault.EncryptedExt)
-	plain, err := f.v.Names.DecryptName(enc, dirID)
+	_, plain, err := f.readLongName(node, dirID)
 	if err != nil {
 		return Entry{}, err
 	}

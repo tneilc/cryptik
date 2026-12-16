@@ -171,7 +171,12 @@ the real Cryptomator app.
   turns it off.
 - Mode, owner and xattr changes are accepted and ignored: the vault format
   doesn't store them.
-- Sync-conflict copies and foreign files in the vault are skipped.
+- Sync conflicts (`<name> (1).c9r` and the like, left by sync tools when two
+  devices change the same file) are resolved on listing, exactly like
+  Cryptomator: the copy takes the original name if it's free, an identical
+  duplicate folder is removed (only if it holds nothing else), otherwise the
+  copy shows up as e.g. `notes (1).txt`. Read-only mounts leave them hidden.
+  Over plain SFTP/rclone no conflict copies are made: the last save wins.
 
 ## Roadmap
 
