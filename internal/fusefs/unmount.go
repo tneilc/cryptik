@@ -7,7 +7,6 @@ import (
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
 
-// Process is a program keeping a mounted vault busy.
 type Process struct {
 	PID    int
 	Name   string

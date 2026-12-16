@@ -18,16 +18,13 @@ import (
 // appear in /proc/self/mountinfo.
 var NetworkTypes = []string{"fuse.rclone", "fuse.sshfs", "nfs", "nfs4", "cifs", "smb3", "davfs"}
 
-// ErrNotNetwork is returned by RequireNetwork for local folders.
 var ErrNotNetwork = errors.New("not on a network mount")
 
-// Mount is one line of mountinfo.
 type Mount struct {
 	Point  string
 	FSType string
 }
 
-// Parse reads mountinfo lines.
 func Parse(r io.Reader) ([]Mount, error) {
 	var out []Mount
 	sc := bufio.NewScanner(r)
@@ -88,7 +85,6 @@ func within(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, dir+"/")
 }
 
-// IsNetwork reports whether fstype is one of NetworkTypes.
 func IsNetwork(fstype string) bool {
 	for _, t := range NetworkTypes {
 		if fstype == t {

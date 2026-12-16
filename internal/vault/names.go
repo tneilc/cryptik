@@ -30,7 +30,6 @@ const (
 // ErrBadName is returned for ciphertext names that do not decrypt.
 var ErrBadName = errors.New("invalid encrypted name")
 
-// NameCryptor encrypts file names and hashes directory IDs with AES-SIV.
 type NameCryptor struct {
 	siv *primitive.SIV
 }

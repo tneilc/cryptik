@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Unlock Cryptomator vaults from Nautilus"
 arch=('x86_64' 'aarch64')
 url="https://github.com/tneilc/cryptik"
-license=('LicenseRef-unknown')
+license=('MIT')
 depends=('glibc' 'fuse3' 'nautilus' 'libnautilus-extension' 'python-nautilus' 'python-gobject' 'libadwaita')
 makedepends=('go' 'git')
 optdepends=('rclone: keep vaults on cloud storage such as a Hetzner Storage Box')
@@ -33,4 +33,5 @@ check() {
 package() {
 	_src
 	make DESTDIR="$pkgdir" PREFIX=/usr install
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

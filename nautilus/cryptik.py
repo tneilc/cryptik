@@ -210,8 +210,6 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
         self.daemon = Daemon(self._on_change)
         log("loaded")
 
-    # --- emblems ---------------------------------------------------------
-
     def update_file_info(self, file):
         # No disk access here: Nautilus calls this for every file it shows,
         # and vault folders may sit on a slow network mount.
@@ -231,8 +229,6 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
             f = self.files.get(p)
             if f is not None:
                 f.invalidate_extension_info()
-
-    # --- menus -----------------------------------------------------------
 
     def get_file_items(self, files):
         if len(files) != 1:
@@ -276,8 +272,6 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
         item = Nautilus.MenuItem(name="Cryptik::" + name, label=label)
         item.connect("activate", lambda *_: action())
         return item
-
-    # --- unlock ----------------------------------------------------------
 
     def unlock(self, vault, error=None):
         name = os.path.basename(vault)
@@ -324,8 +318,6 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
                 open_folder(mountpoint)
 
         self.daemon.call("Unlock", GLib.Variant("(say)", (vault, password)), "(sb)", done)
-
-    # --- create ----------------------------------------------------------
 
     def create_vault(self, parent, name="", error=None):
         dlg = Adw.AlertDialog(
@@ -380,8 +372,6 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
 
         self.daemon.call("CreateVault", GLib.Variant("(ssay)", (parent, name, password)), "(s)", created)
 
-    # --- change password -------------------------------------------------
-
     def change_password(self, vault, error=None):
         dlg = Adw.AlertDialog(
             heading=f"Change Password of “{os.path.basename(vault)}”",
@@ -429,8 +419,6 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
             show_message("Password changed", body)
 
         self.daemon.call("ChangePassword", GLib.Variant("(sayay)", (vault, old, new)), "(u)", done)
-
-    # --- lock ------------------------------------------------------------
 
     def lock(self, vault, force=False):
         def done(_result, error):

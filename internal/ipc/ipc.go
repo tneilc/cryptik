@@ -36,7 +36,6 @@ const (
 	errPrefix  = Interface + ".Error."
 )
 
-// D-Bus error names.
 const (
 	ErrWrongPassword = errPrefix + "WrongPassword"
 	ErrBusy          = errPrefix + "Busy"

@@ -7,7 +7,6 @@ import (
 	"errors"
 )
 
-// ErrSIVAuth is returned when an AES-SIV ciphertext fails authentication.
 var ErrSIVAuth = errors.New("aes-siv: authentication failed")
 
 // SIV is deterministic authenticated encryption per RFC 5297.

@@ -69,7 +69,6 @@ func (a *api) List() ([]VaultStatus, *dbus.Error) {
 	return out, nil
 }
 
-// Server publishes the manager on the session bus.
 type Server struct {
 	conn *dbus.Conn
 	log  *slog.Logger

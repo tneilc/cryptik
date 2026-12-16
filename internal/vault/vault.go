@@ -111,7 +111,6 @@ func newVault(dir string, tok *jwt, key *Masterkey) (*Vault, error) {
 	return &Vault{Dir: dir, Config: cfg, Names: names, Content: content, key: key}, nil
 }
 
-// Close wipes the vault keys. The Vault must not be used afterwards.
 func (v *Vault) Close() {
 	if v.key != nil {
 		v.key.Destroy()
@@ -125,7 +124,6 @@ func (v *Vault) DataPath(dirID string) string {
 	return filepath.Join(v.Dir, DataDir, filepath.FromSlash(v.Names.HashDirID(dirID)))
 }
 
-// EncryptContent encrypts a whole (small) file in memory.
 func (v *Vault) EncryptContent(plaintext []byte) ([]byte, error) {
 	h, err := v.Content.NewHeader()
 	if err != nil {
@@ -148,7 +146,6 @@ func (v *Vault) EncryptContent(plaintext []byte) ([]byte, error) {
 	return out, nil
 }
 
-// DecryptContent decrypts a whole (small) file in memory.
 func (v *Vault) DecryptContent(ciphertext []byte) ([]byte, error) {
 	hs := v.Content.HeaderSize()
 	if len(ciphertext) < hs {
@@ -219,7 +216,6 @@ func Create(dir string, password []byte, opts CreateOptions) error {
 	if err != nil {
 		return err
 	}
-	// newVault takes ownership of nothing here: key is destroyed by our defer.
 	v, err := newVault(dir, tok, key)
 	if err != nil {
 		return err

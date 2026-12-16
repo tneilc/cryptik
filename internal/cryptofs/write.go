@@ -46,7 +46,6 @@ func validName(name string) error {
 	return nil
 }
 
-// target is where a cleartext name lives in a directory.
 type target struct {
 	node      string // .c9r file/folder or .c9s folder
 	encName   string // <enc>.c9r, the content of name.c9s when shortened
@@ -80,7 +79,6 @@ func (f *FS) beginChange() (func(), error) {
 	return func() { f.nsMu.Unlock(); f.leave() }, nil
 }
 
-// mustNotExist fails with fs.ErrExist if name is taken in dirID.
 func (f *FS) mustNotExist(dirID, name string) error {
 	_, err := f.lookup(dirID, name)
 	switch {
@@ -107,7 +105,6 @@ func writeNew(path string, data []byte) error {
 	return err
 }
 
-// makeNodeDir creates a folder node (and name.c9s if shortened).
 func makeNodeDir(t target) error {
 	if err := os.Mkdir(t.node, 0o700); err != nil {
 		return err
@@ -121,7 +118,6 @@ func makeNodeDir(t target) error {
 	return nil
 }
 
-// Create makes a new empty file and opens it for writing.
 func (f *FS) Create(dirID, name string) (Entry, *File, error) {
 	if err := validName(name); err != nil {
 		return Entry{}, nil, err
@@ -152,7 +148,6 @@ func (f *FS) Create(dirID, name string) (Entry, *File, error) {
 	return t.entry(name, KindFile), fl, nil
 }
 
-// Mkdir creates a directory and returns its entry and new directory ID.
 func (f *FS) Mkdir(dirID, name string) (Entry, string, error) {
 	if err := validName(name); err != nil {
 		return Entry{}, "", err
@@ -195,7 +190,6 @@ func (f *FS) Mkdir(dirID, name string) (Entry, string, error) {
 	return t.entry(name, KindDir), id, nil
 }
 
-// Symlink creates a symbolic link to linkTarget.
 func (f *FS) Symlink(dirID, name, linkTarget string) (Entry, error) {
 	if err := validName(name); err != nil {
 		return Entry{}, err
@@ -258,7 +252,6 @@ func (f *FS) removeEntry(e Entry) error {
 	return nil
 }
 
-// Rmdir deletes an empty directory.
 func (f *FS) Rmdir(dirID, name string) error {
 	done, err := f.beginChange()
 	if err != nil {
@@ -423,17 +416,14 @@ func (f *FS) move(src Entry, dst target) error {
 }
 
 // mustNotBeAncestor refuses to move a directory into itself or below it.
-// Directory IDs don't record parents, so this walks every directory below
-// src (only for directory moves; usually small).
 func (f *FS) mustNotBeAncestor(src Entry, newDirID string) error {
 	srcID, err := f.getDirID(src)
 	if err != nil {
 		return err
 	}
-	// The vault has no parent links, so search down from src. A damaged
-	// vault can contain loops (a folder whose dir.c9r names an ancestor):
-	// visit each ID once. Under FUSE the kernel already refuses moving a
-	// folder into itself, so stopping early on huge trees is harmless.
+	// Directory IDs have no parent links, so search down from src. A damaged
+	// vault can contain loops: visit each ID once. FUSE already refuses moving
+	// a folder into itself, so stopping early on huge trees is harmless.
 	const maxVisit = 100_000
 	seen := map[string]bool{}
 	stack := []string{srcID}
@@ -468,7 +458,6 @@ func (f *FS) mustNotBeAncestor(src Entry, newDirID string) error {
 	return nil
 }
 
-// SetModTime sets the modification time of an entry.
 func (f *FS) SetModTime(e Entry, t time.Time) error {
 	done, err := f.beginChange()
 	if err != nil {
@@ -485,7 +474,6 @@ func (f *FS) SetModTime(e Entry, t time.Time) error {
 	return os.Chtimes(p, t, t)
 }
 
-// Truncate sets a file's size without an open handle.
 func (f *FS) Truncate(e Entry, size int64) error {
 	if err := f.enter(); err != nil {
 		return err

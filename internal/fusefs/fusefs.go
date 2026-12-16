@@ -32,7 +32,6 @@ const (
 	renameNoReplace = 0x1 // RENAME_NOREPLACE
 )
 
-// Options configures Mount.
 type Options struct {
 	// Name is shown as the filesystem source (e.g. in `mount` output).
 	Name  string
@@ -69,7 +68,6 @@ func Mount(cfs *cryptofs.FS, mountpoint string, opts Options) (*fuse.Server, err
 	})
 }
 
-// root is shared by all nodes of one mount.
 type root struct {
 	cfs  *cryptofs.FS
 	inos *inodes
@@ -223,8 +221,6 @@ func (n *nodeBase) setattr(fh gofs.FileHandle, in *fuse.SetAttrIn, out *fuse.Att
 	}
 	return n.getattr(out)
 }
-
-// --- directories -----------------------------------------------------------
 
 type dirNode struct {
 	nodeBase
@@ -385,7 +381,6 @@ func (d *dirNode) Rename(ctx context.Context, name string, newParent gofs.InodeE
 	return 0
 }
 
-// Statfs reports the free space of the storage holding the vault.
 func (d *dirNode) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(d.r.cfs.Vault().Dir, &st); err != nil {
@@ -394,8 +389,6 @@ func (d *dirNode) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno
 	out.FromStatfsT(&st)
 	return 0
 }
-
-// --- files -----------------------------------------------------------------
 
 type fileNode struct {
 	nodeBase
@@ -472,8 +465,6 @@ func (h *fileHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {
 func (h *fileHandle) Release(ctx context.Context) syscall.Errno {
 	return errno("release", h.f.Close())
 }
-
-// --- symlinks --------------------------------------------------------------
 
 type linkNode struct {
 	nodeBase

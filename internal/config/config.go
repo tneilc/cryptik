@@ -25,7 +25,6 @@ type Config struct {
 	Path string `toml:"-"`
 }
 
-// AutoLock controls automatic locking.
 type AutoLock struct {
 	OnSuspend    bool `toml:"on_suspend"`
 	OnScreenLock bool `toml:"on_screen_lock"`
@@ -33,7 +32,6 @@ type AutoLock struct {
 	Force        bool `toml:"force"`
 }
 
-// VaultConfig overrides settings for one vault.
 type VaultConfig struct {
 	Path       string `toml:"path"`
 	Name       string `toml:"name"`
@@ -41,7 +39,6 @@ type VaultConfig struct {
 	ReadOnly   *bool  `toml:"read_only"` // nil: use the global read_only
 }
 
-// Default returns the configuration used when there is no config file.
 func Default() *Config {
 	home, _ := os.UserHomeDir()
 	return &Config{
@@ -138,7 +135,6 @@ func expandPath(p string) (string, error) {
 	return filepath.Clean(p), nil
 }
 
-// Target is where and under what name a vault gets mounted.
 type Target struct {
 	Name       string
 	MountPoint string
@@ -166,7 +162,6 @@ func (c *Config) TargetFor(vaultPath string) Target {
 	return t
 }
 
-// Vault returns the [[vault]] entry for vaultPath, or nil.
 func (c *Config) Vault(vaultPath string) *VaultConfig {
 	for i := range c.Vaults {
 		if c.Vaults[i].Path == vaultPath {

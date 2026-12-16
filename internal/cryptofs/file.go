@@ -212,7 +212,6 @@ func (fl *File) begin(write bool) error {
 	return nil
 }
 
-// ReadAt reads cleartext bytes, decrypting only the chunks it needs.
 func (fl *File) ReadAt(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, errors.New("negative offset")
@@ -390,8 +389,6 @@ func (of *openFile) close() error {
 	return err
 }
 
-// --- chunk handling (of.mu held) -------------------------------------------
-
 func (of *openFile) invalidateCache() {
 	clear(of.cache)
 	of.cache, of.cacheIdx = nil, -1
@@ -473,7 +470,6 @@ func (of *openFile) fill(from, to int64, p []byte) error {
 	return nil
 }
 
-// cipherSize is the on-disk size for a cleartext size.
 func (of *openFile) cipherSize(size int64) int64 {
 	c := of.fs.v.Content
 	full := size / vault.CleartextChunkSize

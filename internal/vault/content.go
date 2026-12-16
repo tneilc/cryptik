@@ -19,13 +19,11 @@ var ErrContentAuth = errors.New("file content authentication failed")
 
 var reservedHeaderBytes = [8]byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
 
-// FileHeader is the decrypted per-file header.
 type FileHeader struct {
 	Nonce      []byte
 	ContentKey []byte
 }
 
-// Destroy zeroes the content key.
 func (h *FileHeader) Destroy() { clear(h.ContentKey) }
 
 // ContentCryptor encrypts and decrypts file contents for one cipher combo.

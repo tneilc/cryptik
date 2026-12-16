@@ -79,7 +79,6 @@ func cmdMount(args []string) error {
 			var be *fusefs.BusyError
 			switch {
 			case err == nil || errors.Is(err, manager.ErrNotUnlocked):
-				// locked fires next
 			case errors.As(err, &be):
 				busy = true
 				fmt.Fprintf(os.Stderr, "Can't lock: %v\nClose those and press Ctrl-C again, or press Ctrl-C again now to force-lock.\n", err)

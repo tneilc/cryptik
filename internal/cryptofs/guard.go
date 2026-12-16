@@ -9,9 +9,7 @@ import (
 )
 
 var (
-	// ErrLocked is returned by every operation after the FS has been closed.
-	ErrLocked = errors.New("vault is locked")
-	// ErrReadOnly is returned for changes to a read-only FS.
+	ErrLocked   = errors.New("vault is locked")
 	ErrReadOnly = errors.New("vault is unlocked read-only")
 )
 
@@ -122,7 +120,6 @@ func (f *FS) Stat(e Entry) (Info, error) {
 	return f.stat(e)
 }
 
-// Readlink returns a symlink's cleartext target.
 func (f *FS) Readlink(e Entry) (string, error) {
 	if err := f.enter(); err != nil {
 		return "", err
@@ -141,7 +138,6 @@ func (f *FS) Open(e Entry, writable bool) (*File, error) {
 	return f.open(e, writable)
 }
 
-// RootEntry is the entry of the vault's root directory.
 func (f *FS) RootEntry() Entry {
 	return Entry{Kind: KindDir, Node: f.v.DataPath(vault.RootDirID), resolved: true}
 }

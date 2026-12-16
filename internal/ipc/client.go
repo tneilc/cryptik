@@ -9,7 +9,6 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// Client talks to a running cryptikd.
 type Client struct {
 	conn *dbus.Conn
 	obj  dbus.BusObject
@@ -26,7 +25,6 @@ func Connect() (*Client, error) {
 	return &Client{conn: conn, obj: conn.Object(BusName, ObjectPath)}, nil
 }
 
-// Close closes the bus connection.
 func (c *Client) Close() error { return c.conn.Close() }
 
 func (c *Client) call(timeout time.Duration, method string, args ...any) *dbus.Call {
@@ -44,7 +42,6 @@ func wrap(err error) error {
 	return fromDBusError(err)
 }
 
-// Unlock asks the daemon to unlock and mount a vault.
 func (c *Client) Unlock(vaultPath string, password []byte) (mountpoint string, open bool, err error) {
 	call := c.call(2*time.Minute, "Unlock", vaultPath, password)
 	if call.Err != nil {
@@ -54,7 +51,6 @@ func (c *Client) Unlock(vaultPath string, password []byte) (mountpoint string, o
 	return mountpoint, open, err
 }
 
-// Lock asks the daemon to lock a vault, by vault folder or mountpoint.
 func (c *Client) Lock(path string, force bool) error {
 	if call := c.call(time.Minute, "Lock", path, force); call.Err != nil {
 		return wrap(call.Err)
@@ -62,7 +58,6 @@ func (c *Client) Lock(path string, force bool) error {
 	return nil
 }
 
-// List returns the unlocked vaults and those named in the config.
 func (c *Client) List() ([]VaultStatus, error) {
 	call := c.call(10*time.Second, "List")
 	if call.Err != nil {
@@ -72,7 +67,6 @@ func (c *Client) List() ([]VaultStatus, error) {
 	return out, call.Store(&out)
 }
 
-// CreateVault asks the daemon to create a vault in a new folder parent/name.
 func (c *Client) CreateVault(parent, name string, password []byte) (string, error) {
 	call := c.call(2*time.Minute, "CreateVault", parent, name, password)
 	if call.Err != nil {

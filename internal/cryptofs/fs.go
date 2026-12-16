@@ -19,7 +19,6 @@ import (
 	"github.com/tneilc/cryptik/internal/vault"
 )
 
-// Kind is the type of a cleartext node.
 type Kind int
 
 const (
@@ -42,7 +41,6 @@ func (k Kind) String() string {
 // symlink.c9r) so a corrupt or hostile vault cannot exhaust memory.
 const maxSmallFile = 64 * 1024
 
-// Entry is one cleartext directory entry.
 type Entry struct {
 	Name string
 	Kind Kind
@@ -66,7 +64,6 @@ func (e Entry) contentPath() string {
 	return e.Node
 }
 
-// Info is the cleartext metadata of an entry.
 type Info struct {
 	Kind    Kind
 	Size    int64
@@ -102,15 +99,10 @@ func New(v *vault.Vault, readOnly bool) *FS {
 	return f
 }
 
-// Vault returns the underlying vault.
 func (f *FS) Vault() *vault.Vault { return f.v }
 
-// ReadOnly reports whether the FS refuses changes.
 func (f *FS) ReadOnly() bool { return f.readOnly }
 
-// readDir lists the cleartext entries of the directory with dirID. Entries
-// that fail to decrypt (foreign files, unresolved sync conflicts) are
-// skipped.
 func (f *FS) readDir(dirID string) ([]Entry, error) {
 	ents, _, err := f.listDir(dirID)
 	return ents, err
@@ -227,7 +219,6 @@ func (f *FS) resolveKind(e *Entry) error {
 	return fmt.Errorf("%s: %w (unknown node type)", e.Node, fs.ErrNotExist)
 }
 
-// Lookup finds name in the directory with dirID without listing it.
 func (f *FS) lookup(dirID, name string) (Entry, error) {
 	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
 		return Entry{}, fs.ErrNotExist
@@ -260,9 +251,6 @@ func (f *FS) lookup(dirID, name string) (Entry, error) {
 	return e, f.resolveKind(&e)
 }
 
-// Resolve walks a slash-separated cleartext path from the root. It returns
-// the entry and, for directories, its directory ID. The root itself is
-// returned as an Entry with Kind KindDir and empty Name.
 func (f *FS) resolve(p string) (Entry, string, error) {
 	dirID := vault.RootDirID
 	e := Entry{Kind: KindDir, Node: f.v.DataPath(dirID), resolved: true}
@@ -286,7 +274,6 @@ func (f *FS) resolve(p string) (Entry, string, error) {
 	return e, dirID, nil
 }
 
-// DirID returns the directory ID of a directory entry (cached).
 func (f *FS) getDirID(e Entry) (string, error) {
 	if e.Kind != KindDir {
 		return "", fmt.Errorf("%s: not a directory", e.Name)
@@ -311,8 +298,6 @@ func (f *FS) getDirID(e Entry) (string, error) {
 	return id, nil
 }
 
-// Stat returns cleartext metadata. It resolves the entry's kind if ReadDir
-// left it unchecked, so the returned Kind is authoritative.
 func (f *FS) stat(e Entry) (Info, error) {
 	if err := f.resolveKind(&e); err != nil {
 		return Info{}, err
@@ -346,7 +331,6 @@ func (f *FS) stat(e Entry) (Info, error) {
 	return Info{Kind: e.Kind, Size: size, ModTime: st.ModTime()}, nil
 }
 
-// Readlink returns a symlink's cleartext target.
 func (f *FS) readlink(e Entry) (string, error) {
 	if err := f.resolveKind(&e); err != nil {
 		return "", err

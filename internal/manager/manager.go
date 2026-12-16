@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -26,17 +27,14 @@ import (
 	"github.com/tneilc/cryptik/internal/vault"
 )
 
-// ErrNotUnlocked is returned when locking a vault that is not unlocked.
 var ErrNotUnlocked = errors.New("vault is not unlocked")
 
 // MinPasswordLength is the shortest password accepted for a new vault or a
 // password change, in characters (the same minimum as Cryptomator).
 const MinPasswordLength = 8
 
-// ErrPasswordTooShort is returned for new passwords under MinPasswordLength.
 var ErrPasswordTooShort = fmt.Errorf("the password must have at least %d characters", MinPasswordLength)
 
-// Status describes a vault the manager knows about.
 type Status struct {
 	VaultPath  string
 	Name       string
@@ -45,7 +43,6 @@ type Status struct {
 	ReadOnly   bool // mounted read-only (from the config)
 }
 
-// EventKind says what happened to a vault.
 type EventKind int
 
 const (
@@ -53,13 +50,11 @@ const (
 	Locked
 )
 
-// Event is delivered to the OnEvent callback.
 type Event struct {
 	Kind   EventKind
 	Status Status
 }
 
-// Options configures a Manager.
 type Options struct {
 	ConfigPath string      // config.DefaultPath() if empty
 	Debug      bool        // log every FUSE request
@@ -70,7 +65,6 @@ type Options struct {
 	CheckCreateLocation func(dir string) error
 }
 
-// Manager owns the unlocked vaults.
 type Manager struct {
 	opts Options
 	log  *slog.Logger
@@ -89,7 +83,6 @@ type mount struct {
 	finished chan struct{}
 }
 
-// New returns a Manager with nothing unlocked.
 func New(opts Options) *Manager {
 	if opts.ConfigPath == "" {
 		opts.ConfigPath = config.DefaultPath()
@@ -182,6 +175,7 @@ func (m *Manager) unlock(vaultPath string, password []byte, mountPoint string) (
 	}
 
 	v, err := vault.Open(vaultPath, password)
+	releaseScryptMemory()
 	if err != nil {
 		cleanupDir()
 		return Status{}, err
@@ -237,8 +231,6 @@ func (m *Manager) finish(mt *mount) {
 	})
 }
 
-// cleanThumbnails deletes the thumbnails Nautilus saved for files under
-// mountpoint (see package thumbs for how it makes sure of that).
 func (m *Manager) cleanThumbnails(mountpoint string) {
 	dir, err := thumbs.Dir()
 	if err != nil {
@@ -253,7 +245,6 @@ func (m *Manager) cleanThumbnails(mountpoint string) {
 	}
 }
 
-// find returns the mount for a vault path or mountpoint.
 func (m *Manager) find(p string) (*mount, error) {
 	p, err := cleanAbs(p)
 	if err != nil {
@@ -297,7 +288,6 @@ func (m *Manager) Lock(p string, force bool) error {
 	return nil
 }
 
-// LockAll locks every vault and returns the errors by vault path.
 func (m *Manager) LockAll(force bool) map[string]error {
 	errs := map[string]error{}
 	for _, s := range m.Unlocked() {
@@ -308,7 +298,6 @@ func (m *Manager) LockAll(force bool) map[string]error {
 	return errs
 }
 
-// Unlocked lists the unlocked vaults, sorted by name.
 func (m *Manager) Unlocked() []Status {
 	m.mu.Lock()
 	out := make([]Status, 0, len(m.mounts))
@@ -422,7 +411,9 @@ func (m *Manager) CreateVault(parent, name string, password []byte) (string, err
 		}
 		return "", err
 	}
-	if err := vault.Create(dir, password, vault.CreateOptions{}); err != nil {
+	err = vault.Create(dir, password, vault.CreateOptions{})
+	releaseScryptMemory()
+	if err != nil {
 		os.RemoveAll(dir) // we just made it; it holds only what Create wrote
 		return "", err
 	}
@@ -444,10 +435,16 @@ func (m *Manager) ChangePassword(vaultPath string, oldPassword, newPassword []by
 	if utf8.RuneCount(newPassword) < MinPasswordLength {
 		return 0, ErrPasswordTooShort
 	}
-	if err := vault.ChangePassword(vaultPath, oldPassword, newPassword); err != nil {
+	err = vault.ChangePassword(vaultPath, oldPassword, newPassword)
+	releaseScryptMemory()
+	if err != nil {
 		return 0, err
 	}
 	m.log.Info("changed vault password", "vault", vaultPath)
 	backups, _ := filepath.Glob(filepath.Join(vaultPath, vault.MasterkeyFile+".*.bkup"))
 	return len(backups), nil
 }
+
+// releaseScryptMemory hands the 32 MiB scrypt used back to the system now
+// instead of minutes later, so an idle daemon stays small.
+func releaseScryptMemory() { debug.FreeOSMemory() }
