@@ -104,3 +104,78 @@ func TestPrepareMountpoint(t *testing.T) {
 		t.Fatal("file accepted as mountpoint")
 	}
 }
+
+func TestCreateVault(t *testing.T) {
+	m, vaultDir, _ := setup(t, "")
+	server := t.TempDir()
+	var checked []string
+	m.opts.CheckCreateLocation = func(dir string) error {
+		checked = append(checked, dir)
+		if strings.HasPrefix(dir, server) {
+			return nil
+		}
+		return errors.New("local disk")
+	}
+	pw := []byte("long enough")
+
+	dir, err := m.CreateVault(server, "New Vault", pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(pw) != "long enough" {
+		t.Fatal("password buffer was modified")
+	}
+	if dir != filepath.Join(server, "New Vault") || !vault.IsVault(dir) {
+		t.Fatalf("created %s", dir)
+	}
+	if v, err := vault.Open(dir, pw); err != nil {
+		t.Fatal(err)
+	} else {
+		v.Close()
+	}
+
+	for _, c := range []struct {
+		parent, name, pw, want string
+	}{
+		{server, "New Vault", "long enough", "already exists"},
+		{server, "short", "1234567", "at least 8"},
+		{server, "a/b", "long enough", "folder name"},
+		{server, "..", "long enough", "folder name"},
+		{server, "", "long enough", "folder name"},
+		{t.TempDir(), "local", "long enough", "local disk"},
+		{dir, "nested", "long enough", "inside the vault"},
+		{filepath.Join(dir, "d"), "deeper", "long enough", "inside the vault"},
+		{filepath.Dir(vaultDir), "x", "long enough", "local disk"},
+	} {
+		if c.parent == filepath.Join(dir, "d") {
+			os.Mkdir(c.parent, 0o700)
+		}
+		_, err := m.CreateVault(c.parent, c.name, []byte(c.pw))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s / %q: err = %v, want %q", c.parent, c.name, err, c.want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(server, "short")); !os.IsNotExist(err) {
+		t.Error("folder left behind after a refused create")
+	}
+}
+
+func TestChangePasswordManager(t *testing.T) {
+	m, vaultDir, _ := setup(t, "")
+	if _, err := m.ChangePassword(vaultDir, []byte("pw"), []byte("short")); !errors.Is(err, ErrPasswordTooShort) {
+		t.Fatalf("short: %v", err)
+	}
+	if _, err := m.ChangePassword(vaultDir, []byte("wrong"), []byte("new password")); !errors.Is(err, vault.ErrWrongPassword) {
+		t.Fatalf("wrong: %v", err)
+	}
+	os.WriteFile(filepath.Join(vaultDir, "masterkey.cryptomator.A1B2C3D4.bkup"), []byte("{}"), 0o600)
+	n, err := m.ChangePassword(vaultDir, []byte("pw"), []byte("new password"))
+	if err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if v, err := vault.Open(vaultDir, []byte("new password")); err != nil {
+		t.Fatal(err)
+	} else {
+		v.Close()
+	}
+}

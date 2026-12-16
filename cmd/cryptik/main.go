@@ -20,6 +20,8 @@ Through the daemon (cryptikd), like the Nautilus extension:
   cryptik unlock <vault>                 unlock and mount (where the config says)
   cryptik lock [-force] <vault|mountpoint>
   cryptik status                         list unlocked and configured vaults
+  cryptik create <folder> <name>         new vault in folder/name (server mounts only)
+  cryptik passwd <vault>                 change a vault's password
 
 Standalone, no daemon needed:
   cryptik mount [-fuse-debug] <vault> [mountpoint]
@@ -29,8 +31,8 @@ Standalone, no daemon needed:
   cryptik cat   <vault> <path>           print a file from the vault
   cryptik config                         show the effective configuration
 
-The password is read from the terminal, or from the first line of stdin when
-stdin is not a terminal.
+Passwords are read from the terminal, or one per line from stdin when stdin
+is not a terminal.
 `
 
 func main() {
@@ -55,6 +57,10 @@ func main() {
 		err = cmdLock(args)
 	case "status":
 		err = cmdStatus(args)
+	case "create":
+		err = cmdCreate(args)
+	case "passwd":
+		err = cmdPasswd(args)
 	case "config":
 		err = cmdConfig(args)
 	case "-h", "--help", "help":

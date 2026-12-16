@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 
 	"golang.org/x/crypto/scrypt"
 	"golang.org/x/text/unicode/norm"
@@ -71,7 +74,9 @@ type masterkeyFile struct {
 
 // deriveKEK runs scrypt over the NFC-normalized password, as Cryptomator does.
 func deriveKEK(password, salt []byte, cost, block int) ([]byte, error) {
-	pw := norm.NFC.Bytes(password)
+	// A copy: NFC.Bytes returns its input unchanged when it is already
+	// normalized, and clearing that would wipe the caller's password.
+	pw := norm.NFC.Append(nil, password...)
 	defer clear(pw)
 	return scrypt.Key(pw, salt, cost, block, 1, keyLen)
 }
@@ -146,4 +151,98 @@ func encodeMasterkey(k *Masterkey, password []byte, scryptCost int) ([]byte, err
 		HmacMasterKey:    wMac,
 		VersionMac:       h.Sum(nil),
 	}, "", "  ")
+}
+
+// ChangePassword re-encrypts the masterkey file of the vault in dir with a
+// new password. The keys themselves stay the same, so nothing else in the
+// vault changes and it takes as long as one unlock.
+//
+// The new file is written next to the old one, read back and checked
+// against the vault's signed config before it replaces the old one, so a
+// failure at any point leaves the vault opening with the old password.
+func ChangePassword(dir string, oldPassword, newPassword []byte) error {
+	raw, err := os.ReadFile(filepath.Join(dir, ConfigFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotAVault
+	}
+	if err != nil {
+		return err
+	}
+	tok, err := parseJWT(string(raw))
+	if err != nil {
+		return err
+	}
+	mkName, err := tok.masterkeyFilename()
+	if err != nil {
+		return err
+	}
+	mkPath := filepath.Join(dir, mkName)
+	old, err := os.ReadFile(mkPath)
+	if err != nil {
+		return fmt.Errorf("read masterkey: %w", err)
+	}
+	key, err := loadMasterkey(old, oldPassword)
+	if err != nil {
+		return err
+	}
+	defer key.Destroy()
+	var f masterkeyFile
+	if err := json.Unmarshal(old, &f); err != nil {
+		return err
+	}
+	data, err := encodeMasterkey(key, newPassword, max(f.ScryptCostParam, defaultScryptCost))
+	if err != nil {
+		return err
+	}
+
+	tmp := mkPath + ".cryptik-new"
+	if err := writeSynced(tmp, data); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := verifyMasterkeyFile(tmp, newPassword, key, tok); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("new masterkey file did not verify, password unchanged: %w", err)
+	}
+	if err := os.Rename(tmp, mkPath); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func writeSynced(p string, data []byte) error {
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if serr := f.Sync(); err == nil {
+		err = serr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// verifyMasterkeyFile checks that the file at p opens with password, holds
+// key, and that key signs the vault config.
+func verifyMasterkeyFile(p string, password []byte, key *Masterkey, tok *jwt) error {
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return err
+	}
+	got, err := loadMasterkey(data, password)
+	if err != nil {
+		return err
+	}
+	defer got.Destroy()
+	a, b := key.Raw(), got.Raw()
+	defer clear(a)
+	defer clear(b)
+	if !hmac.Equal(a, b) {
+		return errors.New("key mismatch")
+	}
+	return tok.verify(b)
 }

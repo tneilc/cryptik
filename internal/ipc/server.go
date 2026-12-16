@@ -39,6 +39,27 @@ func (a *api) Lock(path string, force bool) *dbus.Error {
 	return nil
 }
 
+func (a *api) CreateVault(parent, name string, password []byte) (string, *dbus.Error) {
+	defer clear(password)
+	dir, err := a.m.CreateVault(parent, name, password)
+	if err != nil {
+		a.log.Info("create vault failed", "parent", parent, "err", err)
+		return "", toDBusError(err)
+	}
+	return dir, nil
+}
+
+func (a *api) ChangePassword(vaultPath string, oldPassword, newPassword []byte) (uint32, *dbus.Error) {
+	defer clear(oldPassword)
+	defer clear(newPassword)
+	n, err := a.m.ChangePassword(vaultPath, oldPassword, newPassword)
+	if err != nil {
+		a.log.Info("change password failed", "vault", vaultPath, "err", err)
+		return 0, toDBusError(err)
+	}
+	return uint32(n), nil
+}
+
 func (a *api) List() ([]VaultStatus, *dbus.Error) {
 	list := a.m.List()
 	out := make([]VaultStatus, len(list))

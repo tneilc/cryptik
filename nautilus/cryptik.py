@@ -24,6 +24,10 @@ OBJECT_PATH = "/io/github/tneilc/Cryptik"
 IFACE = "io.github.tneilc.Cryptik1"
 ERR = IFACE + ".Error."
 VAULT_FILES = ("vault.cryptomator", "masterkey.cryptomator")
+MIN_PASSWORD = 8  # same as cryptikd and Cryptomator
+# Filesystems counted as a server: "New Vault" is only offered on these.
+# Keep in sync with internal/mounts.NetworkTypes (cryptikd enforces it too).
+NETWORK_FS = ("fuse.rclone", "fuse.sshfs", "nfs", "nfs4", "cifs", "smb3", "davfs")
 
 EMBLEM_LOCKED = "emblem-readonly"
 EMBLEM_UNLOCKED = "emblem-default"
@@ -38,6 +42,70 @@ def log(*args):
 
 def is_vault(path):
     return all(os.path.isfile(os.path.join(path, f)) for f in VAULT_FILES)
+
+
+def _unescape_mount(s):
+    """Decodes mountinfo's octal escapes (\\040 for a space)."""
+    out, i = bytearray(), 0
+    raw = s.encode()
+    while i < len(raw):
+        if raw[i:i + 1] == b"\\" and i + 4 <= len(raw):
+            try:
+                out.append(int(raw[i + 1:i + 4], 8))
+                i += 4
+                continue
+            except ValueError:
+                pass
+        out.append(raw[i])
+        i += 1
+    return out.decode(errors="replace")
+
+
+def mount_of(path):
+    """(mountpoint, fstype) of the filesystem holding path, from mountinfo."""
+    best = ("", "")
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                fields = line.split()
+                if "-" not in fields[6:]:
+                    continue
+                sep = fields.index("-", 6)
+                point, fstype = _unescape_mount(fields[4]), fields[sep + 1]
+                inside = point == "/" or path == point or path.startswith(point + "/")
+                if inside and len(point) >= len(best[0]):
+                    best = (point, fstype)
+    except OSError:
+        pass
+    return best
+
+
+def can_create_vault_in(path):
+    """True for folders on a server mount that aren't inside a vault."""
+    path = os.path.realpath(path)
+    point, fstype = mount_of(path)
+    if fstype not in NETWORK_FS:
+        return False
+    d = path
+    while True:  # a few stats on the (cached) mount; vaults don't nest
+        if is_vault(d):
+            return False
+        if d == point or d == os.path.dirname(d):
+            return True
+        d = os.path.dirname(d)
+
+
+def password_rows(*titles):
+    """A boxed list of password rows; returns (listbox, [rows])."""
+    box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+    box.add_css_class("boxed-list")
+    rows = []
+    for t in titles:
+        row = Adw.PasswordEntryRow(title=t)
+        row.set_activates_default(True)
+        box.append(row)
+        rows.append(row)
+    return box, rows
 
 
 def active_window():
@@ -187,16 +255,20 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
         vault = self.daemon.vault_for_mountpoint(path, inside=background)
         if vault:  # inside the unlocked view
             return [self._item("Lock", "Lock Vault", lambda: self.lock(vault))]
+        passwd = self._item("ChangePassword", "Change Vault Password…", lambda: self.change_password(path))
         if path in self.daemon.unlocked:
             mp = self.daemon.unlocked[path]
             return [
                 self._item("Open", "Open Unlocked Vault", lambda: open_folder(mp)),
                 self._item("Lock", "Lock Vault", lambda: self.lock(path)),
+                passwd,
             ]
         if is_vault(path):
             if path not in self.daemon.known:
                 self.daemon.known.add(path)
-            return [self._item("Unlock", "Unlock Vault…", lambda: self.unlock(path))]
+            return [self._item("Unlock", "Unlock Vault…", lambda: self.unlock(path)), passwd]
+        if background and can_create_vault_in(path):
+            return [self._item("Create", "New Vault…", lambda: self.create_vault(path))]
         return []
 
     @staticmethod
@@ -252,6 +324,111 @@ class CryptikExtension(GObject.GObject, Nautilus.MenuProvider, Nautilus.InfoProv
                 open_folder(mountpoint)
 
         self.daemon.call("Unlock", GLib.Variant("(say)", (vault, password)), "(sb)", done)
+
+    # --- create ----------------------------------------------------------
+
+    def create_vault(self, parent, name="", error=None):
+        dlg = Adw.AlertDialog(
+            heading="New Vault",
+            body=error or (
+                f"Creates an encrypted vault in “{os.path.basename(parent) or parent}”. "
+                "Files you put in it are encrypted before they reach the server.\n\n"
+                "If you forget the password, the files can't be recovered."))
+        box, (pw1, pw2) = password_rows("Password", "Repeat Password")
+        name_row = Adw.EntryRow(title="Name", text=name)
+        name_row.set_activates_default(True)
+        box.prepend(name_row)
+        dlg.set_extra_child(box)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("create", "Create")
+        dlg.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("create")
+        dlg.set_close_response("cancel")
+
+        def on_response(_dlg, response):
+            if response != "create":
+                return
+            new_name = name_row.get_text().strip()
+            a, b = pw1.get_text(), pw2.get_text()
+            pw1.set_text("")
+            pw2.set_text("")
+            if not new_name or "/" in new_name or new_name in (".", ".."):
+                self.create_vault(parent, new_name, "Enter a name for the vault folder (no “/”).")
+            elif len(a) < MIN_PASSWORD:
+                self.create_vault(parent, new_name, f"The password must have at least {MIN_PASSWORD} characters.")
+            elif a != b:
+                self.create_vault(parent, new_name, "The passwords don't match.")
+            else:
+                self._do_create(parent, new_name, a.encode())
+
+        dlg.connect("response", on_response)
+        dlg.present(active_window())
+        name_row.grab_focus()
+
+    def _do_create(self, parent, name, password):
+        def created(result, error):
+            if error:
+                ename, msg = error
+                if ename in (ERR + "PasswordTooShort",) or "already exists" in msg:
+                    self.create_vault(parent, name, msg)
+                else:
+                    show_message("Couldn't create vault", daemon_message(ename, msg))
+                return
+            (vault,) = result
+            self.daemon.known.add(vault)
+            self._do_unlock(vault, password)  # straight in, like Cryptomator
+
+        self.daemon.call("CreateVault", GLib.Variant("(ssay)", (parent, name, password)), "(s)", created)
+
+    # --- change password -------------------------------------------------
+
+    def change_password(self, vault, error=None):
+        dlg = Adw.AlertDialog(
+            heading=f"Change Password of “{os.path.basename(vault)}”",
+            body=error or "Files stay as they are; only the key file is re-encrypted.")
+        box, (old, pw1, pw2) = password_rows("Current Password", "New Password", "Repeat New Password")
+        dlg.set_extra_child(box)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("change", "Change")
+        dlg.set_response_appearance("change", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("change")
+        dlg.set_close_response("cancel")
+
+        def on_response(_dlg, response):
+            if response != "change":
+                return
+            o, a, b = old.get_text(), pw1.get_text(), pw2.get_text()
+            for row in (old, pw1, pw2):
+                row.set_text("")
+            if len(a) < MIN_PASSWORD:
+                self.change_password(vault, f"The new password must have at least {MIN_PASSWORD} characters.")
+            elif a != b:
+                self.change_password(vault, "The new passwords don't match.")
+            else:
+                self._do_change_password(vault, o.encode(), a.encode())
+
+        dlg.connect("response", on_response)
+        dlg.present(active_window())
+        old.grab_focus()
+
+    def _do_change_password(self, vault, old, new):
+        def done(result, error):
+            if error:
+                ename, msg = error
+                if ename == ERR + "WrongPassword":
+                    self.change_password(vault, "The current password is wrong. Try again.")
+                else:
+                    show_message("Couldn't change password", daemon_message(ename, msg))
+                return
+            (backups,) = result
+            body = "Use the new password from now on, also in Cryptomator on other devices."
+            if backups:
+                body += (f"\n\n{backups} older key backup(s) made by Cryptomator "
+                         "(masterkey.cryptomator.*.bkup in the vault folder) still open the vault "
+                         "with the old password. Delete them if someone may know it.")
+            show_message("Password changed", body)
+
+        self.daemon.call("ChangePassword", GLib.Variant("(sayay)", (vault, old, new)), "(u)", done)
 
     # --- lock ------------------------------------------------------------
 

@@ -5,6 +5,14 @@ Arch Linux: right-click a vault folder → **Unlock Vault…**, type the passwor
 and the decrypted files open at `~/Vaults/<name>`. Right-click → **Lock Vault**
 locks it again.
 
+Also in the menu:
+- **New Vault…** when right-clicking empty space in a folder on a server
+  mount (rclone, sshfs, NFS, SMB, WebDAV). Not offered on local disks; the
+  daemon refuses those too.
+- **Change Vault Password…** on any vault folder. Only the key file is
+  re-encrypted: the new file is written next to the old one and checked
+  before it replaces it, so an interruption leaves the old password working.
+
 Works on any folder: local disk, USB, or an rclone mount such as a Hetzner
 Storage Box. Vaults stay fully compatible with the official Cryptomator apps.
 
@@ -64,6 +72,8 @@ Second terminal, to drive the daemon without Nautilus:
 bin/cryptik unlock ~/StorageBox/MyVault
 bin/cryptik status
 bin/cryptik lock ~/StorageBox/MyVault          # -force if files are open
+bin/cryptik create ~/StorageBox "New Vault"    # server mounts only
+bin/cryptik passwd ~/StorageBox/MyVault
 ```
 
 Extension logs: `nautilus -q; CRYPTIK_DEBUG=1 nautilus`.
@@ -170,4 +180,4 @@ the real Cryptomator app.
 3. ✅ Daemon, D-Bus API, auto-lock, config
 4. ✅ Nautilus extension, PKGBUILD
 5. ✅ Write support (*verified against cryptofs; first FUSE run on Arch pending*)
-6. "Create New Vault…" and "Change Password"
+6. ✅ "New Vault…" (server mounts only) and "Change Vault Password…"

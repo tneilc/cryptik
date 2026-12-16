@@ -8,6 +8,7 @@
 //	gotool dump    <vault> <password>           list the vault (d/f/l lines)
 //	gotool dumpdir <dir>                        list a plain folder, same format
 //	gotool mutate  <vault> <password> <mirror>  apply the same edits to both
+//	gotool passwd  <vault> <old> <new>          change the password
 package main
 
 import (
@@ -44,6 +45,8 @@ func run(a []string) error {
 		return vault.Create(a[1], []byte(a[2]), vault.CreateOptions{CipherCombo: a[3]})
 	case "dumpdir":
 		return dumpDir(a[1])
+	case "passwd":
+		return vault.ChangePassword(a[1], []byte(a[2]), []byte(a[3]))
 	}
 	v, err := vault.Open(a[1], []byte(a[2]))
 	if err != nil {

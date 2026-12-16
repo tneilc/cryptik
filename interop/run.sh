@@ -81,6 +81,16 @@ for combo in SIV_GCM SIV_CTRMAC; do
 	java_tool dump "$v2" "$pw" >"$work/out"
 	compare "Cryptomator reads a vault cryptik created" "$work/tree.txt" "$work/out"
 
+	pw2='a new password, ünïcödé'
+	go_tool passwd "$v" "$pw" "$pw2"
+	java_tool dump "$v" "$pw2" >"$work/out"
+	compare "Cryptomator opens with the password cryptik set" "$work/expect" "$work/out"
+	if java_tool dump "$v" "$pw" >/dev/null 2>&1; then
+		echo "  FAIL  Cryptomator still accepts the old password"; exit 1
+	fi
+	echo "  ok    Cryptomator rejects the old password"
+	go_tool passwd "$v" "$pw2" "$pw"
+
 	for vv in "$v" "$v2"; do
 		n=$(java_tool check-dirids "$vv" "$pw" "$combo")
 		echo "  ok    Cryptomator verifies all $n dirid.c9r backups in $(basename "$vv")"

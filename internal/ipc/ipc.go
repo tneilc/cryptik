@@ -8,11 +8,14 @@
 //	Unlock(s vault, ay password) -> (s mountpoint, b open_after_unlock)
 //	Lock(s vault_or_mountpoint, b force)
 //	List() -> a(ssbs)  [(vault_path, name, unlocked, mountpoint)]
+//	CreateVault(s parent, s name, ay password) -> (s vault_path)
+//	ChangePassword(s vault, ay old, ay new) -> (u old_backups)
 //	signal Unlocked(s vault, s mountpoint)
 //	signal Locked(s vault)
 //
 // Errors are io.github.tneilc.Cryptik1.Error.<Name> with a human-readable
-// message: WrongPassword, Busy, NotAVault, Unsupported, NotUnlocked, Failed.
+// message: WrongPassword, Busy, NotAVault, Unsupported, NotUnlocked,
+// PasswordTooShort, NotAllowed (create on a local disk), Failed.
 package ipc
 
 import (
@@ -22,6 +25,7 @@ import (
 
 	"github.com/tneilc/cryptik/internal/fusefs"
 	"github.com/tneilc/cryptik/internal/manager"
+	"github.com/tneilc/cryptik/internal/mounts"
 	"github.com/tneilc/cryptik/internal/vault"
 )
 
@@ -39,6 +43,8 @@ const (
 	ErrNotAVault     = errPrefix + "NotAVault"
 	ErrUnsupported   = errPrefix + "Unsupported"
 	ErrNotUnlocked   = errPrefix + "NotUnlocked"
+	ErrPasswordShort = errPrefix + "PasswordTooShort"
+	ErrNotAllowed    = errPrefix + "NotAllowed"
 	ErrFailed        = errPrefix + "Failed"
 )
 
@@ -72,6 +78,10 @@ func toDBusError(err error) *dbus.Error {
 		name = ErrUnsupported
 	case errors.Is(err, manager.ErrNotUnlocked):
 		name = ErrNotUnlocked
+	case errors.Is(err, manager.ErrPasswordTooShort):
+		name = ErrPasswordShort
+	case errors.Is(err, mounts.ErrNotNetwork):
+		name = ErrNotAllowed
 	}
 	return dbus.NewError(name, []any{err.Error()})
 }
@@ -93,6 +103,10 @@ func (e *RemoteError) Is(target error) bool {
 		return e.Name == ErrNotAVault
 	case manager.ErrNotUnlocked:
 		return e.Name == ErrNotUnlocked
+	case manager.ErrPasswordTooShort:
+		return e.Name == ErrPasswordShort
+	case mounts.ErrNotNetwork:
+		return e.Name == ErrNotAllowed
 	}
 	return false
 }

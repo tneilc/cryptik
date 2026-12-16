@@ -5,6 +5,7 @@ package manager
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,18 +14,27 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hanwen/go-fuse/v2/fuse"
 
 	"github.com/tneilc/cryptik/internal/config"
 	"github.com/tneilc/cryptik/internal/cryptofs"
 	"github.com/tneilc/cryptik/internal/fusefs"
+	"github.com/tneilc/cryptik/internal/mounts"
 	"github.com/tneilc/cryptik/internal/thumbs"
 	"github.com/tneilc/cryptik/internal/vault"
 )
 
 // ErrNotUnlocked is returned when locking a vault that is not unlocked.
 var ErrNotUnlocked = errors.New("vault is not unlocked")
+
+// MinPasswordLength is the shortest password accepted for a new vault or a
+// password change, in characters (the same minimum as Cryptomator).
+const MinPasswordLength = 8
+
+// ErrPasswordTooShort is returned for new passwords under MinPasswordLength.
+var ErrPasswordTooShort = fmt.Errorf("the password must have at least %d characters", MinPasswordLength)
 
 // Status describes a vault the manager knows about.
 type Status struct {
@@ -55,6 +65,9 @@ type Options struct {
 	Debug      bool        // log every FUSE request
 	OnEvent    func(Event) // called after every unlock/lock; must not block long
 	Log        *slog.Logger
+	// CheckCreateLocation says whether a new vault may be created in a
+	// folder. Default: mounts.RequireNetwork (server mounts only).
+	CheckCreateLocation func(dir string) error
 }
 
 // Manager owns the unlocked vaults.
@@ -83,6 +96,9 @@ func New(opts Options) *Manager {
 	}
 	if opts.Log == nil {
 		opts.Log = slog.Default()
+	}
+	if opts.CheckCreateLocation == nil {
+		opts.CheckCreateLocation = mounts.RequireNetwork
 	}
 	return &Manager{opts: opts, log: opts.Log, mounts: map[string]*mount{}}
 }
@@ -372,4 +388,66 @@ func prepareMountpoint(p string) (bool, error) {
 		return false, fmt.Errorf("%s is not empty (another vault or files are there)", p)
 	}
 	return false, nil
+}
+
+// CreateVault makes a new, empty vault in a new folder parent/name and
+// returns its path. parent must pass Options.CheckCreateLocation and must
+// not be inside another vault.
+func (m *Manager) CreateVault(parent, name string, password []byte) (string, error) {
+	parent, err := cleanAbs(parent)
+	if err != nil {
+		return "", err
+	}
+	if name == "" || name == "." || name == ".." || len(name) > 255 || strings.ContainsAny(name, "/\x00") {
+		return "", fmt.Errorf("%q can't be used as a folder name", name)
+	}
+	if utf8.RuneCount(password) < MinPasswordLength {
+		return "", ErrPasswordTooShort
+	}
+	if err := m.opts.CheckCreateLocation(parent); err != nil {
+		return "", err
+	}
+	for d := parent; ; d = filepath.Dir(d) {
+		if vault.IsVault(d) {
+			return "", fmt.Errorf("%s is inside the vault %s; create the new vault somewhere else", parent, d)
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	dir := filepath.Join(parent, name)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return "", fmt.Errorf("%s already exists", dir)
+		}
+		return "", err
+	}
+	if err := vault.Create(dir, password, vault.CreateOptions{}); err != nil {
+		os.RemoveAll(dir) // we just made it; it holds only what Create wrote
+		return "", err
+	}
+	m.log.Info("created vault", "vault", dir)
+	return dir, nil
+}
+
+// ChangePassword sets a new password on a vault (locked or unlocked). It
+// returns how many Cryptomator masterkey backups (*.bkup) sit next to the
+// key file: those still open the vault with the old password.
+func (m *Manager) ChangePassword(vaultPath string, oldPassword, newPassword []byte) (int, error) {
+	vaultPath, err := cleanAbs(vaultPath)
+	if err != nil {
+		return 0, err
+	}
+	if !vault.IsVault(vaultPath) {
+		return 0, fmt.Errorf("%s: %w", vaultPath, vault.ErrNotAVault)
+	}
+	if utf8.RuneCount(newPassword) < MinPasswordLength {
+		return 0, ErrPasswordTooShort
+	}
+	if err := vault.ChangePassword(vaultPath, oldPassword, newPassword); err != nil {
+		return 0, err
+	}
+	m.log.Info("changed vault password", "vault", vaultPath)
+	backups, _ := filepath.Glob(filepath.Join(vaultPath, vault.MasterkeyFile+".*.bkup"))
+	return len(backups), nil
 }

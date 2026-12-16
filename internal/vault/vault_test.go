@@ -185,3 +185,51 @@ func TestCleartextSizeInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestChangePassword(t *testing.T) {
+	dir := t.TempDir()
+	if err := Create(dir, []byte("old password"), CreateOptions{ScryptCost: testScryptCost}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := Open(dir, []byte("old password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct, err := v.EncryptContent([]byte("still readable"))
+	v.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, MasterkeyFile))
+
+	if err := ChangePassword(dir, []byte("wrong"), []byte("new password")); !errors.Is(err, ErrWrongPassword) {
+		t.Fatalf("wrong old password: %v", err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, MasterkeyFile)); !bytes.Equal(before, after) {
+		t.Fatal("masterkey changed after a failed attempt")
+	}
+
+	if err := ChangePassword(dir, []byte("old password"), []byte("new password")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir, []byte("old password")); !errors.Is(err, ErrWrongPassword) {
+		t.Fatalf("old password still works: %v", err)
+	}
+	v, err = Open(dir, []byte("new password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	if pt, err := v.DecryptContent(ct); err != nil || string(pt) != "still readable" {
+		t.Fatalf("content after change: %q, %v", pt, err)
+	}
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if strings.Contains(e.Name(), "cryptik-new") {
+			t.Errorf("leftover %s", e.Name())
+		}
+	}
+	if err := ChangePassword(t.TempDir(), []byte("a"), []byte("b")); !errors.Is(err, ErrNotAVault) {
+		t.Errorf("not a vault: %v", err)
+	}
+}

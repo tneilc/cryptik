@@ -9,6 +9,7 @@ import (
 
 	"github.com/tneilc/cryptik/internal/fusefs"
 	"github.com/tneilc/cryptik/internal/manager"
+	"github.com/tneilc/cryptik/internal/mounts"
 	"github.com/tneilc/cryptik/internal/vault"
 )
 
@@ -23,6 +24,8 @@ func TestErrorRoundTrip(t *testing.T) {
 		{fmt.Errorf("x: %w", vault.ErrUnsupportedFormat), ErrUnsupported, nil},
 		{fmt.Errorf("x: %w", manager.ErrNotUnlocked), ErrNotUnlocked, manager.ErrNotUnlocked},
 		{&fusefs.BusyError{Mountpoint: "/m", Procs: []fusefs.Process{{PID: 1, Name: "bash", Reason: "working directory"}}}, ErrBusy, nil},
+		{manager.ErrPasswordTooShort, ErrPasswordShort, manager.ErrPasswordTooShort},
+		{fmt.Errorf("/home is on a local disk, %w", mounts.ErrNotNetwork), ErrNotAllowed, mounts.ErrNotNetwork},
 		{errors.New("disk on fire"), ErrFailed, nil},
 	}
 	for _, tc := range cases {

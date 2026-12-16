@@ -71,3 +71,25 @@ func (c *Client) List() ([]VaultStatus, error) {
 	var out []VaultStatus
 	return out, call.Store(&out)
 }
+
+// CreateVault asks the daemon to create a vault in a new folder parent/name.
+func (c *Client) CreateVault(parent, name string, password []byte) (string, error) {
+	call := c.call(2*time.Minute, "CreateVault", parent, name, password)
+	if call.Err != nil {
+		return "", wrap(call.Err)
+	}
+	var dir string
+	return dir, call.Store(&dir)
+}
+
+// ChangePassword asks the daemon to change a vault's password. It returns
+// the number of old masterkey backups that still open with the old one.
+func (c *Client) ChangePassword(vaultPath string, oldPassword, newPassword []byte) (int, error) {
+	call := c.call(2*time.Minute, "ChangePassword", vaultPath, oldPassword, newPassword)
+	if call.Err != nil {
+		return 0, wrap(call.Err)
+	}
+	var n uint32
+	err := call.Store(&n)
+	return int(n), err
+}

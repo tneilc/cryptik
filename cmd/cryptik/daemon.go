@@ -12,6 +12,7 @@ import (
 
 	"github.com/tneilc/cryptik/internal/config"
 	"github.com/tneilc/cryptik/internal/ipc"
+	"github.com/tneilc/cryptik/internal/manager"
 	"github.com/tneilc/cryptik/internal/vault"
 )
 
@@ -135,4 +136,62 @@ func cmdConfig(args []string) error {
 		fmt.Printf("vault:             %s -> %s (%s%s)\n", v.Path, t.MountPoint, t.Name, ro)
 	}
 	return nil
+}
+
+func cmdCreate(args []string) error {
+	if err := needArgs(args, 2, 2); err != nil {
+		return err
+	}
+	parent, err := filepath.Abs(args[0])
+	if err != nil {
+		return err
+	}
+	return withClient(func(c *ipc.Client) error {
+		pw, err := readNewPassword(fmt.Sprintf("Password for the new vault (at least %d characters): ", manager.MinPasswordLength))
+		if err != nil {
+			return err
+		}
+		defer clear(pw)
+		dir, err := c.CreateVault(parent, args[1], pw)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Created %s\nKeep the password safe: without it the files can't be recovered.\n", dir)
+		return nil
+	})
+}
+
+func cmdPasswd(args []string) error {
+	if err := needArgs(args, 1, 1); err != nil {
+		return err
+	}
+	dir, err := filepath.Abs(args[0])
+	if err != nil {
+		return err
+	}
+	if !vault.IsVault(dir) {
+		return fmt.Errorf("%s: %w", dir, vault.ErrNotAVault)
+	}
+	return withClient(func(c *ipc.Client) error {
+		old, err := readPassword(fmt.Sprintf("Current password for %s: ", filepath.Base(dir)))
+		if err != nil {
+			return err
+		}
+		defer clear(old)
+		pw, err := readNewPassword(fmt.Sprintf("New password (at least %d characters): ", manager.MinPasswordLength))
+		if err != nil {
+			return err
+		}
+		defer clear(pw)
+		n, err := c.ChangePassword(dir, old, pw)
+		if err != nil {
+			return err
+		}
+		fmt.Println("Password changed.")
+		if n > 0 {
+			fmt.Printf("Note: %d older key backup(s) (masterkey.cryptomator.*.bkup, made by Cryptomator) still open the vault with the old password.\n"+
+				"Delete them if someone may know the old password.\n", n)
+		}
+		return nil
+	})
 }
