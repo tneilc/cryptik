@@ -7,7 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"os"
 	"sync"
 	"syscall"
@@ -134,7 +134,10 @@ func errno(op string, err error) syscall.Errno {
 	case errors.Is(err, cryptofs.ErrLocked):
 		return syscall.EIO // force-locked while in use; expected, not logged
 	}
-	log.Printf("%s: %v", op, err)
+	// The error text names cleartext files, so it is only logged with -v:
+	// the normal log ends up in the journal, which outlives the unlock.
+	slog.Warn("I/O error in vault (run cryptikd -v for details)", "op", op)
+	slog.Debug("I/O error in vault", "op", op, "err", err)
 	return syscall.EIO
 }
 

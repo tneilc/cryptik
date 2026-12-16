@@ -32,6 +32,7 @@ func main() {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	slog.SetDefault(log)
 	if err := run(*configPath, *fuseDebug, log); err != nil {
 		log.Error(err.Error())
 		os.Exit(1)
