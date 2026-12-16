@@ -12,7 +12,7 @@ build:
 	go build -o bin/cryptikd ./cmd/cryptikd
 
 test:
-	go test ./...
+	go test ./cmd/... ./internal/...
 
 install:
 	install -Dm755 bin/cryptik  $(DESTDIR)$(PREFIX)/bin/cryptik

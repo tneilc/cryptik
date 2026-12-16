@@ -27,7 +27,7 @@ build() {
 
 check() {
 	_src
-	go test ./...
+	go test ./cmd/... ./internal/...
 }
 
 package() {
