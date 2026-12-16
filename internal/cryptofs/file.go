@@ -28,7 +28,7 @@ type openFile struct {
 	refs int
 
 	mu       sync.Mutex
-	f        *os.File
+	f        cipherFile
 	writable bool // f is open O_RDWR
 	name     string
 	header   *vault.FileHeader
@@ -41,6 +41,28 @@ type openFile struct {
 	closed   bool
 }
 
+// cipherFile is what an open file needs from its ciphertext file. It is an
+// *os.File, except in tests that simulate a storage failure.
+type cipherFile interface {
+	io.ReaderAt
+	io.WriterAt
+	io.Writer
+	Stat() (os.FileInfo, error)
+	Truncate(size int64) error
+	Sync() error
+	Close() error
+	Name() string
+}
+
+// openCipherFile opens ciphertext files; tests replace it.
+var openCipherFile = func(name string, flag int, perm os.FileMode) (cipherFile, error) {
+	f, err := os.OpenFile(name, flag, perm)
+	if err != nil {
+		return nil, err // not a typed nil inside the interface
+	}
+	return f, nil
+}
+
 // File is one open handle. It is safe for concurrent use.
 type File struct {
 	of       *openFile
@@ -50,7 +72,7 @@ type File struct {
 	closed bool
 }
 
-func (f *FS) newOpenFile(path, name string, fh *os.File, writable bool, h *vault.FileHeader, size int64) *openFile {
+func (f *FS) newOpenFile(path, name string, fh cipherFile, writable bool, h *vault.FileHeader, size int64) *openFile {
 	return &openFile{
 		fs: f, path: path, name: name, f: fh, writable: writable, header: h,
 		size: size, diskSize: size, dirty: map[int64][]byte{}, cacheIdx: -1,
@@ -95,7 +117,7 @@ func (f *FS) loadOpenFile(path, name string, writable bool) (*openFile, error) {
 	if writable {
 		flag = os.O_RDWR
 	}
-	fh, err := os.OpenFile(path, flag, 0)
+	fh, err := openCipherFile(path, flag, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +152,7 @@ func (f *FS) createFile(path, name string) (*File, error) {
 		h.Destroy()
 		return nil, err
 	}
-	fh, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	fh, err := openCipherFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		h.Destroy()
 		return nil, err
@@ -156,7 +178,7 @@ func (of *openFile) makeWritable() error {
 	if of.writable {
 		return nil
 	}
-	fh, err := os.OpenFile(of.f.Name(), os.O_RDWR, 0)
+	fh, err := openCipherFile(of.f.Name(), os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}

@@ -145,6 +145,27 @@ reads and writes vaults inside the Cryptomator apps, for both cipher modes:
 It needs Java 25+ and Maven; by default it looks in
 `~/.cache/cryptik-interop/{jdk,maven}` (or set `JAVA` and `MVN`).
 
+## Robustness
+
+- **Damaged or hostile vault data** (a broken sync, a half-finished upload,
+  a tampered server) is fuzz-tested: `go test -fuzz FuzzTamperedVault
+  ./internal/cryptofs` damages a vault at random (files cut short, deleted,
+  overwritten, bits flipped, loops between folders) and then browses, reads,
+  writes and renames in it. Other fuzz targets cover names, file contents,
+  headers, `vault.cryptomator`, `masterkey.cryptomator`, conflict names,
+  thumbnails and the mount table. Run one with
+  `go test -run '^$' -fuzz '^FuzzContent$' -fuzztime 2m ./internal/vault`.
+- A tampered `masterkey.cryptomator` can't make unlocking eat memory: key
+  derivation is capped at 256 MiB (Cryptomator uses 32 MiB).
+- **Connection drops while saving** are simulated byte by byte in
+  `internal/cryptofs/outage_test.go`: the saving program always gets an
+  error, and every 32 KiB block of the file then reads as its old content,
+  its new content, or fails to decrypt (never as anything else); at most
+  the one block being written is lost. A save retried after reconnecting
+  completes. With rclone's `--vfs-cache-mode full`, writes go to rclone's
+  local cache first and rclone uploads whole files, so a dropped connection
+  normally delays the upload rather than damaging anything.
+
 ## Development notes
 
 ```sh

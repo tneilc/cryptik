@@ -41,7 +41,7 @@ func IsVault(dir string) bool {
 // Open unlocks the vault in dir with password. The caller may clear password
 // afterwards.
 func Open(dir string, password []byte) (*Vault, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, ConfigFile))
+	raw, err := readVaultFile(filepath.Join(dir, ConfigFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, err2 := os.Stat(filepath.Join(dir, MasterkeyFile)); err2 == nil {
 			return nil, fmt.Errorf("%w: no %s, this is an older vault format; upgrade it with Cryptomator first",
@@ -60,7 +60,7 @@ func Open(dir string, password []byte) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	mkData, err := os.ReadFile(filepath.Join(dir, mkName))
+	mkData, err := readVaultFile(filepath.Join(dir, mkName))
 	if err != nil {
 		return nil, fmt.Errorf("read masterkey: %w", err)
 	}

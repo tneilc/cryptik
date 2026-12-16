@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -26,6 +27,12 @@ const (
 	defaultScryptCost    = 32768
 	defaultScryptBlock   = 8
 	maxScryptCost        = 1 << 20
+	// maxScryptMemory bounds what a (possibly tampered) masterkey file can
+	// make us allocate: scrypt needs 128*N*r bytes. Cryptomator uses 32 MiB.
+	maxScryptMemory = 256 << 20
+	// maxVaultFile bounds how much of vault.cryptomator and the masterkey
+	// file we read: both are well under 1 KiB.
+	maxVaultFile = 64 << 10
 )
 
 // Masterkey holds the two 256-bit vault keys. Call Destroy when done.
@@ -90,8 +97,13 @@ func loadMasterkey(data, password []byte) (*Masterkey, error) {
 		return nil, fmt.Errorf("%w: masterkey file version %d (only vault format 8 is supported; upgrade the vault with Cryptomator)",
 			ErrUnsupportedFormat, f.Version)
 	}
-	if f.ScryptCostParam < 2 || f.ScryptCostParam > maxScryptCost || f.ScryptBlockSize < 1 || f.ScryptBlockSize > 64 {
+	if f.ScryptCostParam < 2 || f.ScryptCostParam > maxScryptCost || f.ScryptBlockSize < 1 || f.ScryptBlockSize > 64 ||
+		f.ScryptCostParam&(f.ScryptCostParam-1) != 0 {
 		return nil, errors.New("masterkey file: scrypt parameters out of range")
+	}
+	if 128*int64(f.ScryptCostParam)*int64(f.ScryptBlockSize) > maxScryptMemory {
+		return nil, fmt.Errorf("masterkey file: scrypt parameters need %d MiB of memory, more than the %d MiB allowed",
+			128*int64(f.ScryptCostParam)*int64(f.ScryptBlockSize)>>20, maxScryptMemory>>20)
 	}
 	kek, err := deriveKEK(password, f.ScryptSalt, f.ScryptCostParam, f.ScryptBlockSize)
 	if err != nil {
@@ -161,7 +173,7 @@ func encodeMasterkey(k *Masterkey, password []byte, scryptCost int) ([]byte, err
 // against the vault's signed config before it replaces the old one, so a
 // failure at any point leaves the vault opening with the old password.
 func ChangePassword(dir string, oldPassword, newPassword []byte) error {
-	raw, err := os.ReadFile(filepath.Join(dir, ConfigFile))
+	raw, err := readVaultFile(filepath.Join(dir, ConfigFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return ErrNotAVault
 	}
@@ -177,7 +189,7 @@ func ChangePassword(dir string, oldPassword, newPassword []byte) error {
 		return err
 	}
 	mkPath := filepath.Join(dir, mkName)
-	old, err := os.ReadFile(mkPath)
+	old, err := readVaultFile(mkPath)
 	if err != nil {
 		return fmt.Errorf("read masterkey: %w", err)
 	}
@@ -245,4 +257,21 @@ func verifyMasterkeyFile(p string, password []byte, key *Masterkey, tok *jwt) er
 		return errors.New("key mismatch")
 	}
 	return tok.verify(b)
+}
+
+// readVaultFile reads a small vault metadata file, refusing huge ones.
+func readVaultFile(p string) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxVaultFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxVaultFile {
+		return nil, fmt.Errorf("%s: unexpectedly large", filepath.Base(p))
+	}
+	return b, nil
 }

@@ -274,11 +274,11 @@ func TestConflictIgnoresOthers(t *testing.T) {
 	dp := fsys.v.DataPath(vault.RootDirID)
 	junk := []string{
 		"." + fsys.v.Names.EncryptName("a.txt", vault.RootDirID) + " (1).c9r", // hidden: ignored
-		"._" + fsys.v.Names.EncryptName("a.txt", vault.RootDirID) + ".c9r",     // macOS metadata
+		"._" + fsys.v.Names.EncryptName("a.txt", vault.RootDirID) + ".c9r",    // macOS metadata
 		"desktop.ini",
 		"not base64 at all.c9r",
-		strings.Repeat("A", 40) + ".c9r",       // base64, but not a name
-		strings.Repeat("-", 200) + ".c9r",      // worst case for the search
+		strings.Repeat("A", 40) + ".c9r",        // base64, but not a name
+		strings.Repeat("-", 200) + ".c9r",       // worst case for the search
 		strings.Repeat("ab_-", 50) + " (1).c9r", // many delimiters
 	}
 	for _, j := range junk {

@@ -430,13 +430,23 @@ func (f *FS) mustNotBeAncestor(src Entry, newDirID string) error {
 	if err != nil {
 		return err
 	}
+	// The vault has no parent links, so search down from src. A damaged
+	// vault can contain loops (a folder whose dir.c9r names an ancestor):
+	// visit each ID once. Under FUSE the kernel already refuses moving a
+	// folder into itself, so stopping early on huge trees is harmless.
+	const maxVisit = 100_000
+	seen := map[string]bool{}
 	stack := []string{srcID}
-	for len(stack) > 0 {
+	for len(stack) > 0 && len(seen) < maxVisit {
 		id := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if id == newDirID {
 			return syscall.EINVAL
 		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		ents, err := f.readDir(id)
 		if err != nil {
 			return err

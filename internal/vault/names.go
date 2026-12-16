@@ -68,7 +68,13 @@ func (n *NameCryptor) DecryptName(enc, parentDirID string) (string, error) {
 	if err != nil {
 		return "", ErrBadName
 	}
-	return string(pt), nil
+	// Authentic, but not usable as a file name here (only someone with the
+	// vault key could have made it): refuse rather than confuse the kernel.
+	name := string(pt)
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return "", ErrBadName
+	}
+	return name, nil
 }
 
 // ShortenName returns the .c9s folder name used when an encrypted name
