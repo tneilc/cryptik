@@ -123,6 +123,7 @@ func cmdConfig(args []string) error {
 	fmt.Printf("mount_dir:         %s\n", cfg.MountDir)
 	fmt.Printf("open_after_unlock: %v\n", cfg.OpenAfterUnlock)
 	fmt.Printf("read_only:         %v\n", cfg.ReadOnly)
+	fmt.Printf("clean_thumbnails:  %v\n", cfg.CleanThumbnails)
 	fmt.Printf("auto_lock:         on_suspend=%v on_screen_lock=%v idle_minutes=%d force=%v\n",
 		cfg.AutoLock.OnSuspend, cfg.AutoLock.OnScreenLock, cfg.AutoLock.IdleMinutes, cfg.AutoLock.Force)
 	for _, v := range cfg.Vaults {

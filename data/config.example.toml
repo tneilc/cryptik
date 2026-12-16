@@ -11,6 +11,12 @@ open_after_unlock = true
 # Mount vaults read-only (no changes possible). Can be set per vault below.
 read_only = false
 
+# After locking, delete the thumbnails Nautilus saved of pictures, videos and
+# PDFs in the vault (they are unencrypted, in ~/.cache/thumbnails). Only
+# thumbnails whose stored location is inside the vault's mount folder are
+# touched.
+clean_thumbnails = true
+
 [auto_lock]
 on_suspend     = true   # lock before the computer sleeps
 on_screen_lock = false  # lock when the screen locks

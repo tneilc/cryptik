@@ -19,6 +19,7 @@ import (
 	"github.com/tneilc/cryptik/internal/config"
 	"github.com/tneilc/cryptik/internal/cryptofs"
 	"github.com/tneilc/cryptik/internal/fusefs"
+	"github.com/tneilc/cryptik/internal/thumbs"
 	"github.com/tneilc/cryptik/internal/vault"
 )
 
@@ -70,6 +71,7 @@ type mount struct {
 	fs       *cryptofs.FS
 	server   *fuse.Server
 	created  bool // we created the mountpoint folder, so remove it after
+	thumbs   bool // delete thumbnails of the vault's files after locking
 	once     sync.Once
 	finished chan struct{}
 }
@@ -148,6 +150,11 @@ func (m *Manager) unlock(vaultPath string, password []byte, mountPoint string) (
 		return Status{}, fmt.Errorf("%s: %w", vaultPath, vault.ErrNotAVault)
 	}
 
+	if cfg.CleanThumbnails {
+		// Leftovers from a lock that never finished (crash, power loss).
+		m.cleanThumbnails(target.MountPoint)
+	}
+
 	created, err := prepareMountpoint(target.MountPoint)
 	if err != nil {
 		return Status{}, err
@@ -179,6 +186,7 @@ func (m *Manager) unlock(vaultPath string, password []byte, mountPoint string) (
 		fs:       cfs,
 		server:   server,
 		created:  created,
+		thumbs:   cfg.CleanThumbnails,
 		finished: make(chan struct{}),
 	}
 	m.mounts[vaultPath] = mt
@@ -194,6 +202,9 @@ func (m *Manager) unlock(vaultPath string, password []byte, mountPoint string) (
 func (m *Manager) finish(mt *mount) {
 	mt.once.Do(func() {
 		mt.fs.Close()
+		if mt.thumbs {
+			m.cleanThumbnails(mt.status.MountPoint)
+		}
 		if mt.created {
 			os.Remove(mt.status.MountPoint) // only succeeds once it is empty
 		}
@@ -208,6 +219,22 @@ func (m *Manager) finish(mt *mount) {
 		m.emit(Locked, locked)
 		close(mt.finished)
 	})
+}
+
+// cleanThumbnails deletes the thumbnails Nautilus saved for files under
+// mountpoint (see package thumbs for how it makes sure of that).
+func (m *Manager) cleanThumbnails(mountpoint string) {
+	dir, err := thumbs.Dir()
+	if err != nil {
+		return
+	}
+	n, err := thumbs.Clean(dir, mountpoint)
+	if n > 0 {
+		m.log.Info("deleted thumbnails of vault files", "mountpoint", mountpoint, "count", n)
+	}
+	if err != nil {
+		m.log.Warn("cleaning thumbnails", "err", err)
+	}
 }
 
 // find returns the mount for a vault path or mountpoint.

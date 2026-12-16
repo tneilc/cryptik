@@ -153,6 +153,12 @@ the real Cryptomator app.
   same time can confuse the cache until the next unlock.
 - Writes keep plaintext only in memory (at most 2 MiB per open file) and
   re-encrypt each changed chunk with a fresh nonce, in place, like Cryptomator.
+- Nautilus saves unencrypted thumbnails of pictures, videos and PDFs it
+  shows. After locking (and before unlocking, for leftovers) cryptik deletes
+  those of the vault's files from `~/.cache/thumbnails`: only PNGs whose
+  stored `Thumb::URI` is inside the mount folder *and* whose name is the MD5
+  of that URI, as the freedesktop spec names them. `clean_thumbnails = false`
+  turns it off.
 - Mode, owner and xattr changes are accepted and ignored: the vault format
   doesn't store them.
 - Sync-conflict copies and foreign files in the vault are skipped.

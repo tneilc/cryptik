@@ -17,6 +17,7 @@ type Config struct {
 	MountDir        string        `toml:"mount_dir"`
 	OpenAfterUnlock bool          `toml:"open_after_unlock"`
 	ReadOnly        bool          `toml:"read_only"`
+	CleanThumbnails bool          `toml:"clean_thumbnails"`
 	AutoLock        AutoLock      `toml:"auto_lock"`
 	Vaults          []VaultConfig `toml:"vault"`
 
@@ -46,6 +47,7 @@ func Default() *Config {
 	return &Config{
 		MountDir:        filepath.Join(home, "Vaults"),
 		OpenAfterUnlock: true,
+		CleanThumbnails: true,
 		AutoLock:        AutoLock{OnSuspend: true},
 	}
 }
