@@ -12,6 +12,10 @@ on your phone and your other computers.
 Made for Arch Linux and GNOME, and for vaults kept on a server through rclone
 (for example a Hetzner Storage Box). Local folders and USB drives work too.
 
+## Human Note
+
+Tried my best overseeing any possible ways of failure and Claude tried every possible way of cracking it. Use it with caution but it has been working fine for me.
+
 ## Features
 
 - **Unlock / Lock** from the right-click menu, or with the eject button in the sidebar
