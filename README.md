@@ -2,6 +2,8 @@
 
 **Open your [Cryptomator](https://cryptomator.org) vaults right in Nautilus.**
 
+> An unofficial, independent project, not made by or affiliated with Cryptomator.
+
 Right-click a vault folder, choose **Unlock Vault…**, type the password, and
 your files show up decrypted in `~/Vaults/<name>`. Right-click again to
 **Lock**. Your vaults stay fully compatible with the official Cryptomator apps
@@ -130,6 +132,17 @@ go test -race ./...  # works on macOS too; mounting needs Linux
 | `internal/manager` | unlock, lock, create and password change |
 | `cmd/cryptikd`, `cmd/cryptik` | daemon (D-Bus, auto-lock) and CLI |
 | `nautilus/cryptik.py` | Nautilus extension |
+
+## Credits
+
+cryptik is an independent project. It is **not affiliated with, endorsed by
+or supported by Cryptomator or Skymatic GmbH**. "Cryptomator" is their
+trademark, used here only to say which vaults cryptik opens.
+
+Thanks to the Cryptomator team for documenting the vault format openly. The
+sync-conflict handling (`internal/cryptofs/conflict.go`) follows the logic of
+their [cryptofs](https://github.com/cryptomator/cryptofs) library
+(AGPL-3.0), so that both pick the same names for conflict copies.
 
 ## License
 
