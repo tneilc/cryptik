@@ -400,11 +400,39 @@ var (
 	_ gofs.NodeSetattrer = (*fileNode)(nil)
 )
 
-func (f *fileNode) Getattr(ctx context.Context, _ gofs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+func (f *fileNode) Getattr(ctx context.Context, fh gofs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	// Use the open descriptor when we have one: the ciphertext path may no
+	// longer refer to this file after it was unlinked or renamed over.
+	if h, ok := fh.(*fileHandle); ok && h != nil && h.f != nil {
+		info, err := h.f.Stat()
+		if err != nil {
+			return errno("getattr", err)
+		}
+		fillAttr(&out.Attr, info)
+		return 0
+	}
 	return f.getattr(out)
 }
 
 func (f *fileNode) Setattr(ctx context.Context, fh gofs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if h, ok := fh.(*fileHandle); ok && h != nil && h.f != nil {
+		if size, ok := in.GetSize(); ok {
+			if err := h.f.Truncate(int64(size)); err != nil {
+				return errno("truncate", err)
+			}
+		}
+		if mtime, ok := in.GetMTime(); ok {
+			if err := h.f.SetModTime(mtime); err != nil {
+				return errno("utimens", err)
+			}
+		}
+		info, err := h.f.Stat()
+		if err != nil {
+			return errno("getattr", err)
+		}
+		fillAttr(&out.Attr, info)
+		return 0
+	}
 	return f.setattr(fh, in, out)
 }
 

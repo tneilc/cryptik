@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/tneilc/cryptik/internal/vault"
 )
@@ -289,12 +290,41 @@ func alternativeNames(cleartext, suffix string, threshold int) []string {
 	sufLen := max(4, len(suf))
 	base = cut16(base, min(len(base), max(0, net-sufLen)))
 
-	b, e := string(utf16.Decode(base)), string(utf16.Decode(ext))
-	out := []string{b + string(utf16.Decode(suf)) + e}
+	baseStr := string(utf16.Decode(base))
+	extStr := string(utf16.Decode(ext))
+	sufStr := string(utf16.Decode(suf))
+	fit := func(suffix string) string {
+		extStr := truncateUTF8(extStr, maxNameBytes)
+		room := maxNameBytes - len(extStr)
+		suffix = truncateUTF8(suffix, room)
+		room -= len(suffix)
+		return truncateUTF8(baseStr, room) + suffix + extStr
+	}
+	out := []string{fit(sufStr)}
 	for i := 1; i < 10; i++ {
-		out = append(out, b+" ("+strconv.Itoa(i)+")"+e)
+		out = append(out, fit(" ("+strconv.Itoa(i)+")"))
 	}
 	return out
+}
+
+// truncateUTF8 returns the longest prefix of s that is at most maxBytes long
+// without splitting a UTF-8 sequence.
+func truncateUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	i := 0
+	for i < len(s) {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		if i+size > maxBytes {
+			break
+		}
+		i += size
+	}
+	return s[:i]
 }
 
 func lastIndex16(u []uint16, c uint16) int {

@@ -159,11 +159,6 @@ func (m *Manager) unlock(vaultPath string, password []byte, mountPoint string) (
 		return Status{}, fmt.Errorf("%s: %w", vaultPath, vault.ErrNotAVault)
 	}
 
-	if cfg.CleanThumbnails {
-		// Leftovers from a lock that never finished (crash, power loss).
-		m.cleanThumbnails(target.MountPoint)
-	}
-
 	created, err := prepareMountpoint(target.MountPoint)
 	if err != nil {
 		return Status{}, err
@@ -179,6 +174,10 @@ func (m *Manager) unlock(vaultPath string, password []byte, mountPoint string) (
 	if err != nil {
 		cleanupDir()
 		return Status{}, err
+	}
+	if cfg.CleanThumbnails {
+		// Leftovers from a lock that never finished (crash, power loss).
+		m.cleanThumbnails(target.MountPoint)
 	}
 	cfs := cryptofs.New(v, target.ReadOnly)
 	server, err := fusefs.Mount(cfs, target.MountPoint, fusefs.Options{

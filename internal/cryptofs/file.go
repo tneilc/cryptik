@@ -4,9 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/tneilc/cryptik/internal/vault"
 )
@@ -52,6 +55,7 @@ type cipherFile interface {
 	Sync() error
 	Close() error
 	Name() string
+	Fd() uintptr
 }
 
 // openCipherFile opens ciphertext files; tests replace it.
@@ -194,6 +198,47 @@ func (fl *File) Size() int64 {
 	return fl.of.size
 }
 
+// Stat returns metadata for this open file. It uses the open descriptor, not
+// the ciphertext path, so it still works after the file is renamed over or
+// unlinked.
+func (fl *File) Stat() (Info, error) {
+	if err := fl.begin(false); err != nil {
+		return Info{}, err
+	}
+	defer fl.of.fs.leave()
+	of := fl.of
+	of.mu.Lock()
+	defer of.mu.Unlock()
+	if of.closed {
+		return Info{}, os.ErrClosed
+	}
+	st, err := of.f.Stat()
+	if err != nil {
+		return Info{}, err
+	}
+	return Info{Kind: KindFile, Size: of.size, ModTime: st.ModTime()}, nil
+}
+
+// SetModTime sets the modification time on the open file descriptor, so it
+// works even if the ciphertext path no longer refers to this file.
+func (fl *File) SetModTime(t time.Time) error {
+	if err := fl.begin(false); err != nil {
+		return err
+	}
+	defer fl.of.fs.leave()
+	of := fl.of
+	if of.fs.readOnly {
+		return ErrReadOnly
+	}
+	of.mu.Lock()
+	defer of.mu.Unlock()
+	if of.closed {
+		return os.ErrClosed
+	}
+	tv := []syscall.Timeval{syscall.NsecToTimeval(t.UnixNano()), syscall.NsecToTimeval(t.UnixNano())}
+	return syscall.Futimes(int(of.f.Fd()), tv)
+}
+
 func (fl *File) begin(write bool) error {
 	if err := fl.of.fs.enter(); err != nil {
 		return err
@@ -250,10 +295,16 @@ func (fl *File) WriteAt(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, errors.New("negative offset")
 	}
+	if int64(len(p)) > math.MaxInt64-off {
+		return 0, errors.New("write offset out of range")
+	}
 	if err := fl.begin(true); err != nil {
 		return 0, err
 	}
 	defer fl.of.fs.leave()
+	if len(p) == 0 {
+		return 0, nil
+	}
 	of := fl.of
 	of.mu.Lock()
 	defer of.mu.Unlock()

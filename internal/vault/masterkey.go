@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"golang.org/x/crypto/scrypt"
 	"golang.org/x/text/unicode/norm"
@@ -125,6 +126,15 @@ func loadMasterkey(data, password []byte) (*Masterkey, error) {
 		clear(mac)
 		return nil, errors.New("masterkey file: unexpected key length")
 	}
+	var ver [4]byte
+	binary.BigEndian.PutUint32(ver[:], uint32(f.Version))
+	h := hmac.New(sha256.New, mac)
+	h.Write(ver[:])
+	if !hmac.Equal(h.Sum(nil), f.VersionMac) {
+		clear(enc)
+		clear(mac)
+		return nil, errors.New("masterkey file: version MAC does not match")
+	}
 	return &Masterkey{enc: enc, mac: mac}, nil
 }
 
@@ -165,6 +175,10 @@ func encodeMasterkey(k *Masterkey, password []byte, scryptCost int) ([]byte, err
 	}, "", "  ")
 }
 
+// changePasswordMu serializes password changes so two of them can never
+// race on the same vault directory.
+var changePasswordMu sync.Mutex
+
 // ChangePassword re-encrypts the masterkey file of the vault in dir with a
 // new password. The keys themselves stay the same, so nothing else in the
 // vault changes and it takes as long as one unlock.
@@ -173,6 +187,9 @@ func encodeMasterkey(k *Masterkey, password []byte, scryptCost int) ([]byte, err
 // against the vault's signed config before it replaces the old one, so a
 // failure at any point leaves the vault opening with the old password.
 func ChangePassword(dir string, oldPassword, newPassword []byte) error {
+	changePasswordMu.Lock()
+	defer changePasswordMu.Unlock()
+
 	raw, err := readVaultFile(filepath.Join(dir, ConfigFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return ErrNotAVault
@@ -207,9 +224,8 @@ func ChangePassword(dir string, oldPassword, newPassword []byte) error {
 		return err
 	}
 
-	tmp := mkPath + ".cryptik-new"
-	if err := writeSynced(tmp, data); err != nil {
-		os.Remove(tmp)
+	tmp, err := writeTempSynced(dir, ".cryptik-new-*", data)
+	if err != nil {
 		return err
 	}
 	if err := verifyMasterkeyFile(tmp, newPassword, key, tok); err != nil {
@@ -220,14 +236,18 @@ func ChangePassword(dir string, oldPassword, newPassword []byte) error {
 		os.Remove(tmp)
 		return err
 	}
+	syncDir(dir)
 	return nil
 }
 
-func writeSynced(p string, data []byte) error {
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+// writeTempSynced creates a unique file in dir, writes data, fsyncs it and
+// closes it. It returns the file's path.
+func writeTempSynced(dir, pattern string, data []byte) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
 	if err != nil {
-		return err
+		return "", err
 	}
+	name := f.Name()
 	_, err = f.Write(data)
 	if serr := f.Sync(); err == nil {
 		err = serr
@@ -235,7 +255,20 @@ func writeSynced(p string, data []byte) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	return err
+	if err != nil {
+		os.Remove(name)
+		return "", err
+	}
+	return name, nil
+}
+
+// syncDir flushes a directory entry after a rename, best effort (some
+// filesystems do not support fsync on directories).
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
 }
 
 // verifyMasterkeyFile checks that the file at p opens with password, holds

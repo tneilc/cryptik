@@ -268,18 +268,24 @@ func (f *FS) Rmdir(dirID, name string) error {
 	return f.rmdirEntry(e)
 }
 
-func (f *FS) rmdirEntry(e Entry) error {
+func (f *FS) emptyDirID(e Entry) (string, error) {
 	id, err := f.getDirID(e)
 	if err != nil {
-		return err
+		return "", err
 	}
 	ents, err := f.readDir(id)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return "", err
 	}
 	if len(ents) > 0 {
-		return syscall.ENOTEMPTY
+		return "", syscall.ENOTEMPTY
 	}
+	return id, nil
+}
+
+// removeDirData removes the empty data folder of a directory after its
+// contents were checked by emptyDirID.
+func (f *FS) removeDirData(e Entry, id string) error {
 	data := f.v.DataPath(id)
 	backup := filepath.Join(data, vault.DirIDBackup)
 	if err := os.Remove(backup); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -292,6 +298,31 @@ func (f *FS) rmdirEntry(e Entry) error {
 			writeNew(backup, ct)
 		}
 		return fmt.Errorf("%s: %w (contains files cryptik can't read; check it in Cryptomator)", e.Name, syscall.ENOTEMPTY)
+	}
+	return nil
+}
+
+// restoreDirData recreates the data folder of an empty directory, used when
+// an interrupted rename has to put a replaced directory back.
+func (f *FS) restoreDirData(id string) error {
+	data := f.v.DataPath(id)
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return err
+	}
+	ct, err := f.v.EncryptContent([]byte(id))
+	if err != nil {
+		return err
+	}
+	return writeNew(filepath.Join(data, vault.DirIDBackup), ct)
+}
+
+func (f *FS) rmdirEntry(e Entry) error {
+	id, err := f.emptyDirID(e)
+	if err != nil {
+		return err
+	}
+	if err := f.removeDirData(e, id); err != nil {
+		return err
 	}
 	if err := os.RemoveAll(e.Node); err != nil {
 		return err
@@ -331,7 +362,10 @@ func (f *FS) Rename(oldDirID, oldName, newDirID, newName string, noReplace bool)
 		}
 	}
 
-	existing, err := f.lookup(newDirID, newName)
+	replace := false
+	var existing Entry
+	var existingID string
+	existing, err = f.lookup(newDirID, newName)
 	switch {
 	case err == nil:
 		if noReplace {
@@ -342,26 +376,77 @@ func (f *FS) Rename(oldDirID, oldName, newDirID, newName string, noReplace bool)
 			return Entry{}, syscall.ENOTDIR
 		case src.Kind != KindDir && existing.Kind == KindDir:
 			return Entry{}, syscall.EISDIR
-		case existing.Kind == KindDir:
-			err = f.rmdirEntry(existing)
-		default:
-			err = f.removeEntry(existing)
 		}
-		if err != nil {
-			return Entry{}, err
+		if existing.Kind == KindDir {
+			if existingID, err = f.emptyDirID(existing); err != nil {
+				return Entry{}, err
+			}
 		}
+		replace = true
 	case !errors.Is(err, fs.ErrNotExist):
 		return Entry{}, err
 	}
 
+	// Keep the replaced entry at a hidden backup path until the move has
+	// succeeded, so a failed move never destroys it.
+	var backup string
+	if replace {
+		backup = filepath.Join(filepath.Dir(existing.Node), ".cryptik-replace-"+vault.NewDirID())
+		if err := os.Rename(existing.Node, backup); err != nil {
+			return Entry{}, err
+		}
+		if existing.Kind == KindDir {
+			if err := f.removeDirData(existing, existingID); err != nil {
+				if rerr := os.Rename(backup, existing.Node); rerr != nil {
+					lockLog("restoring replaced directory", existing.Node, rerr)
+				}
+				return Entry{}, err
+			}
+		}
+	}
+
 	if err := f.move(src, dst); err != nil {
+		if replace {
+			var rollbackErr error
+			if existing.Kind == KindDir {
+				if rerr := f.restoreDirData(existingID); rerr != nil {
+					rollbackErr = rerr
+					lockLog("restoring replaced directory data", existing.Node, rerr)
+				}
+			}
+			if rerr := os.Rename(backup, existing.Node); rerr != nil {
+				rollbackErr = rerr
+				lockLog("restoring replaced entry", existing.Node, rerr)
+			}
+			if rollbackErr != nil {
+				return Entry{}, fmt.Errorf("%w (restoring replaced entry failed: %v)", err, rollbackErr)
+			}
+		}
 		return Entry{}, err
 	}
 
+	if replace {
+		if existing.Kind == KindFile && !existing.shortened {
+			if err := os.Remove(backup); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				lockLog("removing replaced entry", backup, err)
+			}
+		} else if err := os.RemoveAll(backup); err != nil {
+			lockLog("removing replaced entry", backup, err)
+		}
+	}
+
 	f.mu.Lock()
+	if replace {
+		if existing.Kind == KindDir {
+			delete(f.dirIDs, existing.Node)
+		} else {
+			delete(f.openFiles, existing.contentPath())
+		}
+	}
 	if src.Kind == KindDir {
-		if id, ok := f.dirIDs[src.Node]; ok {
-			delete(f.dirIDs, src.Node)
+		id, ok := f.dirIDs[src.Node]
+		delete(f.dirIDs, src.Node)
+		if ok {
 			f.dirIDs[dst.node] = id
 		}
 	} else if of, ok := f.openFiles[src.contentPath()]; ok {
@@ -371,6 +456,20 @@ func (f *FS) Rename(oldDirID, oldName, newDirID, newName string, noReplace bool)
 	}
 	f.mu.Unlock()
 	return moved, nil
+}
+
+// replaceNameFile atomically replaces a .c9s folder's name.c9s.
+func replaceNameFile(dir, encName string) error {
+	nameFile := filepath.Join(dir, vault.LongNameFile)
+	tmp := filepath.Join(dir, ".cryptik-name-"+vault.NewDirID())
+	if err := writeNew(tmp, []byte(encName)); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, nameFile); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // move relocates the ciphertext node, converting between plain (.c9r) and
@@ -385,21 +484,40 @@ func (f *FS) move(src Entry, dst target) error {
 			if err := os.Rename(src.Node, dst.node); err != nil {
 				return err
 			}
-			return os.WriteFile(nameFile, []byte(dst.encName), 0o600)
+			if err := replaceNameFile(dst.node, dst.encName); err != nil {
+				if rerr := os.Rename(dst.node, src.Node); rerr != nil {
+					return fmt.Errorf("%w (rollback failed: %v)", err, rerr)
+				}
+				return err
+			}
+			return nil
 		case !src.shortened && dst.shortened:
 			if err := makeNodeDir(dst); err != nil {
 				return err
 			}
 			if err := os.Rename(src.Node, filepath.Join(dst.node, vault.ContentsFile)); err != nil {
-				os.RemoveAll(dst.node)
+				if rerr := os.RemoveAll(dst.node); rerr != nil {
+					lockLog("removing incomplete shortened folder", dst.node, rerr)
+				}
 				return err
 			}
 			return nil
 		default: // shortened -> plain
-			if err := os.Rename(filepath.Join(src.Node, vault.ContentsFile), dst.node); err != nil {
+			contents := filepath.Join(src.Node, vault.ContentsFile)
+			if err := os.Rename(contents, dst.node); err != nil {
 				return err
 			}
-			return os.RemoveAll(src.Node)
+			trash := filepath.Join(filepath.Dir(src.Node), ".cryptik-trash-"+vault.NewDirID())
+			if err := os.Rename(src.Node, trash); err != nil {
+				if rerr := os.Rename(dst.node, contents); rerr != nil {
+					return fmt.Errorf("%w (rollback failed: %v)", err, rerr)
+				}
+				return err
+			}
+			if err := os.RemoveAll(trash); err != nil {
+				lockLog("removing old shortened folder", trash, err)
+			}
+			return nil
 		}
 	}
 	// Directories and symlinks are folders in both forms.
@@ -407,10 +525,21 @@ func (f *FS) move(src Entry, dst target) error {
 		return err
 	}
 	if dst.shortened {
-		return os.WriteFile(nameFile, []byte(dst.encName), 0o600)
+		if err := replaceNameFile(dst.node, dst.encName); err != nil {
+			if rerr := os.Rename(dst.node, src.Node); rerr != nil {
+				return fmt.Errorf("%w (rollback failed: %v)", err, rerr)
+			}
+			return err
+		}
+		return nil
 	}
 	if src.shortened {
-		return os.Remove(nameFile)
+		if err := os.Remove(nameFile); err != nil {
+			if rerr := os.Rename(dst.node, src.Node); rerr != nil {
+				return fmt.Errorf("%w (rollback failed: %v)", err, rerr)
+			}
+			return err
+		}
 	}
 	return nil
 }

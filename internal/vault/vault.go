@@ -225,16 +225,36 @@ func Create(dir string, password []byte, opts CreateOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, MasterkeyFile), mk, 0o600); err != nil {
+	if err := writeNewExclusive(filepath.Join(dir, MasterkeyFile), mk, 0o600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(token), 0o600); err != nil {
+	if err := writeNewExclusive(filepath.Join(dir, ConfigFile), []byte(token), 0o600); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(rootPath, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(rootPath, DirIDBackup), backup, 0o600)
+	return writeNewExclusive(filepath.Join(rootPath, DirIDBackup), backup, 0o600)
+}
+
+// writeNewExclusive creates a new file without following symlinks or
+// overwriting an existing entry, fsyncs it and closes it.
+func writeNewExclusive(p string, data []byte, perm os.FileMode) error {
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if serr := f.Sync(); err == nil {
+		err = serr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(p)
+	}
+	return err
 }
 
 // NewDirID returns a fresh directory ID (a random UUID, as Cryptomator uses).
