@@ -14,7 +14,7 @@ Made for Arch Linux and GNOME, and for vaults kept on a server through rclone
 
 ## Human Note
 
-Tried my best overseeing any possible ways of failure and Claude tried every possible way of cracking it. Use it with caution but it has been working fine for me.
+Tried my best overseeing any possible ways of failure and AI tried every possible way of cracking it. Use it with caution but it has been working fine for me.
 
 ## Features
 
